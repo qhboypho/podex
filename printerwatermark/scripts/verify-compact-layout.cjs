@@ -1,0 +1,109 @@
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs');
+const { pathToFileURL } = require('node:url');
+(async () => {
+  const output = path.resolve(__dirname, '../../output/compact-layout');
+  fs.mkdirSync(output, { recursive: true });
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    await page.addInitScript(() => {
+      const local = {};
+      window.chrome = {
+        runtime: { getURL: s => new URL('../' + s, location.href).href },
+        storage: { local: { get: async defaults => ({ ...defaults, ...local }), set: async data => Object.assign(local, data) }, sync: { get: async defaults => defaults } }
+      };
+    });
+    await page.goto(pathToFileURL(path.resolve(__dirname, '../viewer/viewer.html')).href);
+    await page.waitForFunction(() => typeof cfg !== 'undefined' && !!document.querySelector('#compactLayout'));
+    const multi = process.argv.includes('--message') ? 'message' : process.argv.includes('--multi');
+    const result = await page.evaluate(async multi => {
+      const item = (str, x, y, size = 12) => ({ str, width: str.length * size * .5, transform: [size, 0, 0, size, x, 900 - y] });
+      const items = [item('TikTok Shop', 40, 30, 22), item('J&T EXPRESS', 300, 30, 20), item('ET', 550, 30, 22),
+        item('862756496234', 160, 140, 36), item('Người gửi: Boypho LM', 40, 180), item('Người nhận: Vàng A Toán', 40, 225, 20),
+        item('(+84)84****87', 170, 265, 18), item('Trung Tâm Y Tế Huyện Phong Thổ', 40, 310, 16), item('Ql.12, Nhà nghỉ anh tú', 40, 340, 16),
+        item('Xã Phong Thổ, Lai Châu', 40, 440, 16), item('340', 470, 225, 30), item('C213B01', 450, 275, 24), item('014', 470, 320, 30),
+        item('ĐƯỢC ĐỒNG KIỂM', 200, 520), item('0.500 KG', 490, 560), item('Order ID: 587160237256705722', 310, 585),
+        item('Product Name', 35, 650), item('SKU', 285, 650), item('Seller SKU', 390, 650), item('Qty', 555, 650),
+        item('(Hot) Áo khoác gió thêu Khủng Long 2 lớp bó gấu cho nam nữ', 35, 680), item('Gió 2 lớp khoá thường, M', 285, 680), item('GIKLT', 390, 680), item('1', 555, 680),
+        item('Qty Total: 1', 490, 750), item('M', 35, 850, 30)];
+      const sourcePage = {
+        getTextContent: async () => ({ items }),
+        getViewport: ({ scale }) => ({ width: 630 * scale, height: 900 * scale, scale, transform: [scale, 0, 0, -scale, 0, 900 * scale] }),
+        render({ canvasContext: c, viewport: v }) {
+          return { promise: Promise.resolve().then(() => {
+            c.save(); c.scale(v.scale, v.scale); c.fillStyle = '#fff'; c.fillRect(0, 0, 630, 900); c.fillStyle = '#000';
+            for (const it of items) { c.font = `${it.transform[0]}px Arial`; c.fillText(it.str, it.transform[4], 900 - it.transform[5]); }
+            for (let x = 100; x < 540; x += 7) c.fillRect(x, 48, x % 3 + 2, 48);
+            for (let x = 450; x < 550; x += 9) for (let y = 360; y < 460; y += 9) if ((x + y) % 4) c.fillRect(x, y, 7, 7);
+            c.restore();
+          }) };
+        }
+      };
+      cfg = Object.assign(defaultCfg(), { autoSort: false, thermal: true, compactLayout: true, layers: [{ ...newTextLayer(), text: 'Hiếu Quỳnh\nXin đừng dán đè lên tên', x: 50, y: 45, fontSize: 23, rotation: 0, color: '#ff0000' }] });
+      const savedLayers = JSON.stringify(cfg.layers);
+      const continuationItems = [
+        item('Product Name', 35, 650), item('SKU', 285, 650), item('Seller SKU', 390, 650), item('Qty', 555, 650),
+        item('Áo khoác Royar trần bông', 35, 680), item('Gió trần bông Đỏ mận, XL', 285, 680), item('GIOTC4', 390, 680), item('2', 555, 680),
+        item('Qty Total: 3', 490, 750), item('Order ID: 587160237256705722', 35, 800)];
+      const messageItems = [item('In transit by: 14/11/2026 23:59', 35, 30),
+        item('Product Name', 35, 50), item('SKU', 285, 50), item('Seller SKU', 390, 50), item('Qty', 555, 50),
+        item('Order ID: 587160237256705722', 35, 70), item('Customer Message : Giao thứ 5 ngày 19/11', 45, 85),
+        item('Order ID: 587160237256705722', 350, 110)];
+      const continuation = { ...sourcePage, getTextContent: async () => ({ items: multi === 'message' ? messageItems : continuationItems }) };
+      pdfDoc = { numPages: multi ? 2 : 1, getPage: async i => i === 2 ? continuation : sourcePage }; docName = 'layout-fixture.pdf';
+      await renderAllPages();
+      if (!pages[0].compactPlan) throw Error('Fixture was not recognized as compact');
+      const productRows = pages[0].compactPlan.products;
+      if (multi === true && (pages.length !== 1 || productRows.length !== 2 || productRows[1].size !== 'XL' || productRows[1].qty !== 2)) throw Error('Continuation product not merged correctly');
+      if (multi === 'message' && (pages.length !== 1 || productRows.length !== 1 || !pages[0].compactPlan.messageRows.join(' ').includes('Giao thứ 5 ngày 19/11'))) throw Error('Customer message page not merged correctly');
+      await preparePrintRoot(true, null, [pages[0]]);
+      const printCount = document.querySelectorAll('.print-page').length;
+      if (document.querySelector('.print-page img').src !== composePageCanvas(pages[0]).toDataURL('image/jpeg', .90)) throw Error('Print differs from preview composition');
+      document.querySelector('#printRoot').remove();
+      const footer = pages[0].compactPlan.footerY / pages[0].base.height;
+      const copies = document.querySelectorAll('.copy-code').length;
+      cfg.compactLayout = false; await renderAllPages();
+      const original = !pages[0].compactPlan;
+      if (multi && pages.length !== 2) throw Error('Original mode lost continuation page');
+      cfg.compactLayout = true; await renderAllPages();
+      return { footer, copies, printCount, original, products: productRows.length, configPreserved: savedLayers === JSON.stringify(cfg.layers) };
+    }, multi);
+    assert(result.footer < (multi ? .84 : .73)); assert.equal(result.copies, 1); assert.equal(result.printCount, 1);
+    assert(result.original); assert(result.configPreserved);
+    await page.uncheck('#compactLayout');
+    await page.waitForFunction(() => !document.querySelector('#compactLayout').disabled && !pages[0].compactPlan);
+    await page.check('#compactLayout');
+    await page.waitForFunction(() => !document.querySelector('#compactLayout').disabled && !!pages[0].compactPlan);
+    await page.locator('.page').screenshot({ path: path.join(output, 'compact-preview.png') });
+    const downloaded = page.waitForEvent('download');
+    await page.click('#btnDownload');
+    const download = await downloaded;
+    await download.saveAs(path.join(output, 'compact-output.pdf'));
+    const pdfBytes = [...fs.readFileSync(path.join(output, 'compact-output.pdf'))];
+    const dimensions = await page.evaluate(async bytes => {
+      const pdf = await PDFLib.PDFDocument.load(new Uint8Array(bytes));
+      return { count: pdf.getPageCount(), ...pdf.getPage(0).getSize() };
+    }, pdfBytes);
+    assert.deepEqual(dimensions, { count: 1, width: 630, height: 900 });
+    // Kiểm tra phân trang bằng chính CSS in của Chromium, không chỉ đếm phần tử DOM.
+    for (const [width, height] of [[288, 432], [283.46, 425.2]]) {
+      await page.evaluate(async ({ width, height }) => {
+        const template = pages[0];
+        pages = Array.from({ length: 6 }, (_, i) => ({ ...template, index: i + 1, originalIndex: i + 1, ptW: width, ptH: height }));
+        preparePrintStyle();
+        await preparePrintRoot(true);
+      }, { width, height });
+      const printPdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
+      const count = await page.evaluate(async bytes => (await PDFLib.PDFDocument.load(new Uint8Array(bytes))).getPageCount(), [...printPdf]);
+      assert.equal(count, 6, 'Six labels must print on exactly six sheets');
+      fs.writeFileSync(path.join(output, `print-six-${width}.pdf`), printPdf);
+    }
+    assert.deepEqual(errors, []);
+    console.log(JSON.stringify({ ...result, errors, output }));
+  } finally { await browser.close(); }
+})().catch(e => { console.error(e); process.exitCode = 1; });

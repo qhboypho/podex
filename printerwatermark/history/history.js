@@ -155,6 +155,16 @@ function buildItem(m) {
     badge.title = m.count + ' đơn trong file này';
     name.append(badge);
   }
+  // Dùng mã đã lưu và chỉ mục PDF sẵn có; file hỗn hợp hiện đủ các hãng.
+  for (const carrier of PWCarriers.detect((m.code || '') + '\n' + (pdfSearchText.get(m.id) || ''))) {
+    const label = PWCarriers.labels[carrier];
+    const badge = document.createElement('span');
+    badge.className = 'carrier-badge carrier-' + carrier;
+    badge.textContent = label.text;
+    badge.title = label.title;
+    badge.setAttribute('aria-label', label.title);
+    name.append(badge);
+  }
   const meta = document.createElement('div');
   meta.className = 'meta';
   const bits = [

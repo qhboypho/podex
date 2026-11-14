@@ -1,0 +1,22 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const source = fs.readFileSync(path.join(__dirname, '../viewer/viewer.js'), 'utf8');
+test('default shop name remains visible with existing watermark layers disabled', () => {
+  const calls = [];
+  const context = { cfg: { enabled: false, footerMessageEnabled: false }, Math, clamp: (v, a, b) => Math.min(b, Math.max(a, v)) };
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf('function drawFooterShopName('), source.indexOf('function drawOverlayForPage(')), context);
+  const canvas = { save() {}, restore() {}, measureText: () => ({ width: 400 }), fillText: (...args) => calls.push(args) };
+  const p = { scale: 3, base: { width: 900, height: 1260 }, compactPlan: { footerY: 850 } };
+  context.drawFooterShopName(canvas, p);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], 'Hiếu Quỳnh');
+  assert.equal(calls[0][1], 450);
+  assert(calls[0][2] > 1200 && calls[0][2] < 1260);
+  context.cfg.footerNameEnabled = false;
+  context.drawFooterShopName(canvas, p);
+  assert.equal(calls.length, 1, 'Explicitly disabling shop name should hide it');
+});

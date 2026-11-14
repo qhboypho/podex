@@ -11,7 +11,7 @@ function setup(fail = false) {
     if (calls > 1) throw Error('Concurrent canvas render');
     return { promise: fail ? Promise.reject(Error('PDF render failed')) : new Promise(r => { finish = r; }) };
   } };
-  const ctx = { pdfDoc: { getPage: async () => page }, getPageText: p => p.getTextContent(), buildCopyCodeButtons() {}, drawOverlayForPage() {}, console: { warn() {} } };
+  const ctx = { cfg: { compactLayout: false }, pdfDoc: { getPage: async () => page }, getPageText: p => p.getTextContent(), buildCopyCodeButtons() {}, drawOverlayForPage() {}, console: { warn() {} } };
   vm.createContext(ctx);
   vm.runInContext(source.slice(source.indexOf('async function renderSinglePage('), source.indexOf('async function renderRemainingPagesProgressive(')), ctx);
   const p = { index: 120, rendered: false, sizeText: 'M', carrier: 'JT', qty: 1, base: { getContext: () => ({}) } };
@@ -39,7 +39,7 @@ test('render failure rejects so print cannot silently continue with watermark on
 test('150 simultaneous preview/print requests render each page exactly once', async () => {
   let calls = 0;
   const ctx = {
-    pdfDoc: { getPage: async () => ({ getViewport: () => ({}), render: () => {
+    cfg: { compactLayout: false }, pdfDoc: { getPage: async () => ({ getViewport: () => ({}), render: () => {
       calls++;
       return { promise: new Promise(r => setImmediate(r)) };
     } }) },

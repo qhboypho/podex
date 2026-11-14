@@ -1,0 +1,247 @@
+'use strict';
+
+// Bố cục chỉ dùng để hiển thị/xuất; PDF gốc trong lịch sử không thay đổi.
+const PWCompactLayout = (() => {
+  function customerMessage(items) {
+    const rows = [];
+    for (const it of items.filter(it => it.str && it.transform)) {
+      const y = it.transform[5];
+      let row = rows.find(r => Math.abs(r.y - y) < 2);
+      if (!row) { row = { y, items: [] }; rows.push(row); }
+      row.items.push(it);
+    }
+    rows.sort((a, b) => b.y - a.y);
+    let found = false;
+    const message = [];
+    for (const row of rows) {
+      const text = row.items.sort((a, b) => a.transform[4] - b.transform[4]).map(it => it.str).join(' ').replace(/\s+/g, ' ').trim();
+      const match = text.match(/customer\s*message\s*[:：]\s*(.*)/i);
+      if (match) { found = true; if (match[1]) message.push(match[1]); continue; }
+      if (!found) continue;
+      if (/order\s*id|qty\s*total|product\s*name|seller\s*sku|in\s*transit|tik\s*tok/i.test(text)) break;
+      if (text) message.push(text);
+    }
+    return message.join(' ').trim();
+  }
+
+  function messageLines(message) {
+    if (!message) return [];
+    const lines = [];
+    let line = '';
+    for (const word of ('Customer Message: ' + message).split(/\s+/)) {
+      if (line && (line + ' ' + word).length > 58) { lines.push(line); line = ''; }
+      if (word.length > 58) {
+        if (line) { lines.push(line); line = ''; }
+        for (let i = 0; i < word.length; i += 58) lines.push(word.slice(i, i + 58));
+      } else line += (line ? ' ' : '') + word;
+    }
+    if (line) lines.push(line);
+    return lines;
+  }
+  function productRows(items, table) {
+    if (!table || !table.productName) return [];
+    const qtyHeader = items.find(it => /^qty$/i.test((it.str || '').trim()) && Math.abs(it.transform[5] - table.headerY) < 4);
+    const skuHeader = items.find(it => /^sku$/i.test((it.str || '').trim()) && Math.abs(it.transform[5] - table.headerY) < 4);
+    const sellerHeader = items.find(it => /^seller\s*sku$/i.test((it.str || '').trim()) && Math.abs(it.transform[5] - table.headerY) < 4);
+    if (!qtyHeader || !skuHeader) return /^\s*\d+\s*$/.test(table.qtyText || '') ? [table] : [];
+    const quantities = items.filter(it => /^\d+$/.test((it.str || '').trim()) && it.transform[4] >= qtyHeader.transform[4] - 8 &&
+      it.transform[5] < table.headerY - 3 && it.transform[5] > table.yFooter + 2).sort((a, b) => b.transform[5] - a.transform[5]);
+    if (quantities.length <= 1) return /^\s*\d+\s*$/.test(table.qtyText || '') ? [table] : [];
+    const join = list => list.sort((a, b) => Math.abs(a.transform[5] - b.transform[5]) > 3.5 ? b.transform[5] - a.transform[5] : a.transform[4] - b.transform[4])
+      .map(it => it.str).join(' ').replace(/\s+/g, ' ').trim();
+    return quantities.map((q, i) => {
+      const tolerance = Math.max(2, q.height || Math.abs(q.transform[3])) * .6;
+      const top = i === 0 ? table.headerY - 3 : q.transform[5] + tolerance;
+      const bottom = quantities[i + 1] ? quantities[i + 1].transform[5] + tolerance : table.yFooter + 2;
+      const band = items.filter(it => it.transform && it.transform[5] <= top && it.transform[5] > bottom);
+      return { productName: join(band.filter(it => it.transform[4] < skuHeader.transform[4] - 8)),
+        skuText: join(band.filter(it => it.transform[4] >= skuHeader.transform[4] - 8 && it.transform[4] < (sellerHeader || qtyHeader).transform[4] - 8)),
+        qtyText: q.str.trim() };
+    }).filter(r => r.productName);
+  }
+
+  function describeRow(table, size) {
+    const escaped = size.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return { product: table.productName, size, qty: Number(table.qtyText),
+      variant: String(table.skuText || '').replace(/\s*\([^)]*kg[^)]*\)\s*$/i, '')
+        .replace(new RegExp('[,;\\s-]+' + escaped + '\\s*$', 'i'), '').trim() };
+  }
+
+  function plan(items, viewport, table, info) {
+    const products = info.productRows || (table && /^\s*\d+\s*$/.test(table.qtyText || '') ? [describeRow(table, info.sizeText || '—')] : []);
+    if (!table || !table.productName || !products.length || products.length > 2) return null;
+    const text = items.map(it => it.str || '').join(' ');
+    // Logo có thể là ảnh, chữ trong PDF có thể tách thành từng glyph.
+    const signature = text.replace(/\s+/g, '').toLowerCase();
+    if (!/tiktok/.test(signature) && !(/productname/.test(signature) && /sellersku/.test(signature) && /orderid/.test(signature))) return null;
+    const boxes = items.filter(it => it.str).map(it => {
+      const t = pdfjsLib.Util.transform(viewport.transform, it.transform);
+      return { text: it.str, x: t[4], y: t[5], h: Math.hypot(t[2], t[3]), vertical: Math.abs(t[1]) > Math.abs(t[0]) };
+    });
+    const rows = [];
+    for (const box of boxes.filter(b => !b.vertical)) {
+      let row = rows.find(r => Math.abs(r.y - box.y) <= Math.max(2, box.h * .25));
+      if (!row) { row = { y: box.y, parts: [] }; rows.push(row); }
+      row.parts.push(box);
+    }
+    const lines = rows.map(row => {
+      row.parts.sort((a, b) => a.x - b.x);
+      return { y: row.y, h: Math.max(...row.parts.map(b => b.h)), text: row.parts.map(b => b.text).join(''), vertical: false };
+    });
+    const normalize = s => s.normalize('NFD').replace(/[\u0300-\u036f\s]/g, '').replace(/đ/gi, 'd').toLowerCase();
+    const end = [...boxes, ...lines].find(b => /duocdongkiem/.test(normalize(b.text)));
+    // TikTok Giao Nhanh 24H không có dòng đồng kiểm. Ranh giới đầu khối
+    // quảng cáo/metadata nằm ngay trên Trọng lượng, phía dưới QR vận chuyển.
+    const weightLabel = [...boxes, ...lines].find(b => /trongluong/.test(normalize(b.text)) &&
+      b.y > viewport.height * .35 && b.y < viewport.height * .65);
+    const tracking = [...boxes, ...lines].filter(b => !b.vertical && /^(?:\d{10,25}|VNGH\w{6,25}|SPX\w{6,25})$/i.test(b.text.replace(/\s+/g, '')) && b.y < viewport.height * .3)
+      .sort((a, b) => b.h - a.h)[0];
+    if ((!end && !weightLabel) || !tracking) return null;
+    const shipEnd = weightLabel ? weightLabel.y - weightLabel.h * 1.45 : end.y + end.h * .35;
+    const headerEnd = tracking.y + tracking.h * .35;
+    if (shipEnd < viewport.height * .35 || shipEnd > viewport.height * .65 || headerEnd >= shipEnd) return null;
+    const W = viewport.width, H = viewport.height;
+    // Hai lát giữ nguyên barcode/QR gốc; QR chỉ thu đồng tỷ lệ, không bóp méo.
+    const scale = .94, margin = W * .03, headerScaleY = scale * .72;
+    const shipBottom = margin + headerEnd * headerScaleY + (shipEnd - headerEnd) * scale;
+    const rowHeight = H * (products.length > 1 ? .09 : .10);
+    const message = info.customerMessage === undefined ? customerMessage(items) : info.customerMessage;
+    const messageRows = messageLines(message);
+    const footerY = shipBottom + H * .075 + rowHeight * products.length + messageRows.length * H * .024;
+    if (footerY > H * .9) return null;
+    const order = text.match(/order\s*id\s*[:#]?\s*(\d{8,25})/i);
+    const weight = text.match(/\d+(?:[.,]\d+)?\s*kg\b/i);
+    const size = info.sizeText || '—';
+    const escapedSize = size.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const variant = String(table.skuText || '').replace(/\s*\([^)]*kg[^)]*\)\s*$/i, '')
+      .replace(new RegExp('[,;\\s-]+' + escapedSize + '\\s*$', 'i'), '').trim();
+    const routing = boxes.filter(b => !b.vertical && b.x > W * .6 && b.y > headerEnd && b.y < shipEnd &&
+      /^[A-Z0-9]{3,12}$/.test(b.text.trim()) && b.h > H * .025).sort((a, b) => a.y - b.y).slice(0, 3);
+    return { W, H, scale, margin, headerScaleY, headerEnd, shipEnd, shipBottom, footerY,
+      product: table.productName, variant, size, qty: Number(table.qtyText), routing, products, rowHeight, messageRows,
+      order: order ? order[1] : '', weight: weight ? weight[0] : '' };
+  }
+
+  function mapPoint(layout, x, y) {
+    return { x: layout.margin + x * layout.scale,
+      y: layout.margin + Math.min(y, layout.headerEnd) * layout.headerScaleY + Math.max(0, y - layout.headerEnd) * layout.scale };
+  }
+
+  function twoLines(ctx, text, width) {
+    const chars = Array.from(String(text).replace(/\s+/g, ' ').trim());
+    const lines = [];
+    for (let row = 0; row < 2 && chars.length; row++) {
+      let line = '';
+      while (chars.length && ctx.measureText(line + chars[0]).width <= width) line += chars.shift();
+      if (!line && chars.length) line = chars.shift();
+      // Ưu tiên ngắt theo từ; chỉ bẻ ký tự với một từ dài hơn cả cột.
+      const space = line.lastIndexOf(' ');
+      if (chars.length && chars[0] !== ' ' && space > 0) {
+        chars.unshift(...Array.from(line.slice(space + 1)));
+        line = line.slice(0, space);
+      }
+      while (chars[0] === ' ') chars.shift();
+      if (row === 1 && chars.length) {
+        while (line && ctx.measureText(line + '…').width > width) line = line.slice(0, -1);
+        line += '…';
+      }
+      lines.push(line.trim());
+    }
+    return lines;
+  }
+
+  function draw(ctx, source, l) {
+    const { W, H, margin: m, shipBottom: y } = l;
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
+    ctx.drawImage(source, 0, 0, W, l.headerEnd, m, m, W * l.scale, l.headerEnd * l.headerScaleY);
+    ctx.drawImage(source, 0, l.headerEnd, W, l.shipEnd - l.headerEnd,
+      m, m + l.headerEnd * l.headerScaleY, W * l.scale, (l.shipEnd - l.headerEnd) * l.scale);
+    l.qrPreview = enlargeShippingQr(ctx, source, l);
+    const top = y + H * .012, head = H * .028, row = l.rowHeight, bottom = top + head + row * l.products.length;
+    const x1 = W * .48, x2 = W * .85, right = W - m;
+    ctx.strokeStyle = '#000000'; ctx.lineWidth = Math.max(1, W / 600);
+    ctx.beginPath();
+    for (const yy of [top, ...l.products.map((_, i) => top + head + row * i), bottom, l.footerY]) { ctx.moveTo(m, yy); ctx.lineTo(right, yy); }
+    for (const xx of [m, x1, x2, right]) { ctx.moveTo(xx, top); ctx.lineTo(xx, bottom); }
+    ctx.stroke(); ctx.fillStyle = '#000000'; ctx.textBaseline = 'middle';
+    ctx.font = `bold ${W * .026}px Arial`; ctx.textAlign = 'left';
+    ctx.fillText('Sản phẩm', m + W * .012, top + head / 2);
+    ctx.textAlign = 'center';
+    ctx.fillText('Phân loại / SKU', (x1 + x2) / 2, top + head / 2);
+    ctx.fillText('SL', (x2 + right) / 2, top + head / 2);
+    function large(text, left, right, centerY, maxSize = W * .105) {
+      let size = maxSize;
+      do { ctx.font = `bold ${size}px Arial`; if (ctx.measureText(text).width <= right - left - W * .02) break; size--; } while (size > W * .025);
+      ctx.textAlign = 'center'; ctx.fillText(text, (left + right) / 2, centerY);
+    }
+    for (const [index, product] of l.products.entries()) {
+      const rowTop = top + head + index * row, rowBottom = rowTop + row;
+      const multi = l.products.length > 1;
+      ctx.font = `${W * (multi ? .024 : .026)}px Arial`; ctx.textAlign = 'left';
+      const lines = twoLines(ctx, product.product, x1 - m - W * .024);
+      lines.forEach((line, i) => ctx.fillText(line, m + W * .012, rowTop + row / 2 + (i - (lines.length - 1) / 2) * W * .032));
+      ctx.font = `bold ${W * (multi ? .025 : .028)}px Arial`; ctx.textAlign = 'left';
+      const variantLines = twoLines(ctx, product.variant || '', x2 - x1 - W * .024);
+      variantLines.forEach((line, i) => ctx.fillText(line, x1 + W * .012, rowTop + W * .022 + i * W * .029));
+      const sizeY = rowBottom - W * (multi ? .029 : .038);
+      ctx.font = `${W * .022}px Arial`; ctx.textAlign = 'left'; ctx.fillText('Size:', x1 + W * .012, sizeY);
+      large(product.size, x1 + W * .065, x2, sizeY, W * (multi ? .05 : .067));
+      if (product.qty > 1) {
+        large(String(product.qty), x2, right, rowTop + row / 2, W * (multi ? .08 : .105));
+      } else {
+        ctx.font = `${W * .036}px Arial`;
+        ctx.textAlign = 'center';
+        ctx.fillText(String(product.qty), (x2 + right) / 2, rowTop + row / 2);
+      }
+    }
+    ctx.font = `${W * .022}px Arial`; ctx.textAlign = 'left';
+    const metadataY = bottom + H * .0175;
+    ctx.fillText([l.order && ('Order ID: ' + l.order), l.weight].filter(Boolean).join(' · '), m + W * .012, metadataY, right - m - W * .024);
+    ctx.font = `${W * .024}px Arial`;
+    (l.messageRows || []).forEach((line, i) => ctx.fillText(line, m + W * .012, metadataY + H * .024 * (i + 1), right - m - W * .024));
+  }
+
+  function enlargeShippingQr(ctx, source, l) {
+    if (!l.routing || l.routing.length !== 3 || !source.getContext) return;
+    // Chỉ lấy pixel của QR gốc; không tái tạo mã và không đổi dữ liệu bên trong.
+    const left = Math.ceil(l.W * .645), right = Math.floor(l.W * .915);
+    const top = Math.ceil(l.routing[2].y + l.routing[2].h * .05), bottom = Math.floor(l.shipEnd - l.H * .004);
+    const w = right - left, h = bottom - top;
+    if (w <= 0 || h <= 0) return;
+    const pixels = source.getContext('2d').getImageData(left, top, w, h).data;
+    let minX = w, minY = h, maxX = -1, maxY = -1;
+    for (let y = 0; y < h; y++) {
+      const black = [];
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        if (pixels[i + 3] > 128 && pixels[i] < 100 && pixels[i + 1] < 100 && pixels[i + 2] < 100) black.push(x);
+      }
+      if (black.length > w * .9) continue; // Đường kẻ ngang của phiếu, không phải QR.
+      for (const x of black) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); }
+    }
+    const side = Math.max(maxX - minX + 1, maxY - minY + 1);
+    if (side < l.W * .12 || Math.abs((maxX - minX) - (maxY - minY)) > side * .06) return;
+    const a = mapPoint(l, l.W * .63, l.routing[0].y - l.routing[0].h * 1.05);
+    const b = mapPoint(l, l.W * .93, l.shipEnd);
+    const width = b.x - a.x, height = b.y - a.y;
+    const row = height * .095;
+    const quiet = width * .065;
+    const qrSize = Math.min(width - quiet * 2, height - row * 3 - quiet * 2);
+    if (qrSize <= side * l.scale) return;
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(a.x, a.y, width, height);
+    ctx.fillStyle = '#000000'; ctx.strokeStyle = '#000000'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.strokeRect(a.x, a.y, width, height);
+    for (let i = 0; i < 3; i++) {
+      let font = row * .88;
+      do { ctx.font = `bold ${font}px Arial`; if (ctx.measureText(l.routing[i].text).width < width - quiet) break; font--; } while (font > 4);
+      ctx.fillText(l.routing[i].text, a.x + width / 2, a.y + row * (i + .5));
+      ctx.beginPath(); ctx.moveTo(a.x, a.y + row * (i + 1)); ctx.lineTo(b.x, a.y + row * (i + 1)); ctx.stroke();
+    }
+    ctx.save(); ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(source, left + minX, top + minY, side, side,
+      a.x + (width - qrSize) / 2, a.y + row * 3 + quiet, qrSize, qrSize);
+    ctx.restore();
+    return { gain: qrSize / (side * l.scale), side: qrSize };
+  }
+  return { plan, draw, mapPoint, twoLines, productRows, describeRow, customerMessage, messageLines };
+})();

@@ -54,9 +54,19 @@ function isDarkColor(hex) {
 function defaultCfg() {
   return {
     enabled: true,
+    footerNameEnabled: true,
+    footerMessageEnabled: true,
+    footerMessageText: '★ Nếu chim ưng hãy cho shop đánh giá 5 sao nhé ^_^\n★ Cần hoàn nhanh cứ nhắn shop hỗ trợ đừng đánh rá 1 sao nhé khách yêu !',
+    footerMessageFontSize: 16,
+    footerMessageBold: true,
+    footerMessageAlign: 'center',
+    footerMessageX: 50,
+    footerMessageY: 100,
+    footerMessageWidth: 94,
     layers: [],
     zoom: 'fit',
     thermal: false,
+    compactLayout: true,
     autoSort: true,
     autoSortMigrated: true,
     sizeBadge: {
@@ -821,9 +831,8 @@ async function ensurePagesMetadataScanned(showProgress = false) {
     setBusy('Đang quét thông tin đơn: 0/' + total + ' tem...');
   }
 
-  for (let i = 1; i <= total; i++) {
-    const p = pages.find(pg => pg.originalIndex === i);
-    if (!p) continue;
+  for (const p of pages) {
+    const i = p.originalIndex;
     if (!p.sizeText || !p.productName || !p.skuText || !p.orderId || !p.carrier || p.qty === undefined) {
       try {
         const page = await pdfDoc.getPage(i);
@@ -1135,7 +1144,7 @@ async function extractOrderInfo() {
       const t = tc.items.map(it => it.str || '').join(' ');
       if (i === 1) firstText = t;
       allText += t + '\n';
-      const p = pages.find(pg => pg.originalIndex === i) || pages[i - 1];
+      const p = pages.find(pg => pg.originalIndex === i);
       if (p) {
         if (!p.carrier) p.carrier = extractCarrierFromText(t, tc.items);
         if (!p.sizeText) p.sizeText = extractSizeFromText(t, tc.items);
@@ -1250,7 +1259,7 @@ async function buildSearchIndex() {
   for (let i = 1; i <= pdfDoc.numPages; i++) {
     const page = await pdfDoc.getPage(i);
     const tc = await getPageText(page);
-    const p = pages[i - 1];
+    const p = pages.find(pg => pg.originalIndex === (mergedPageTargets.get(i) || i));
     const vp = page.getViewport({ scale: p ? p.scale : 1.5 });
     const items = [];
     for (const it of tc.items) {
@@ -1283,7 +1292,7 @@ function drawHighlights() {
   }
   for (let i = 0; i < searchHits.length; i++) {
     const hit = searchHits[i];
-    const p = pages.find(pg => pg.originalIndex === hit.page) || pages[hit.page - 1];
+    const p = pages.find(pg => pg.originalIndex === (mergedPageTargets.get(hit.page) || hit.page)) || pages[hit.page - 1];
     if (!p || !p.hl) continue;
     if (!p.hl.width) {
       p.hl.width = p.base.width;
@@ -1294,7 +1303,7 @@ function drawHighlights() {
     c.fillStyle = cur ? 'rgba(255,152,0,.62)' : 'rgba(255,235,59,.5)';
     c.strokeStyle = cur ? '#e65100' : '#f9a825';
     c.lineWidth = 2;
-    if (hit.whole) {
+    if (hit.whole || p.compactPlan) {
       c.strokeRect(5, 5, p.hl.width - 10, p.hl.height - 10);
       continue;
     }
@@ -1310,7 +1319,7 @@ function gotoHit(i) {
   const hit = searchHits[searchCurrent];
   drawHighlights();
   $('#searchCount').textContent = (searchCurrent + 1) + '/' + searchHits.length;
-  const p = pages.find(pg => pg.originalIndex === hit.page) || pages[hit.page - 1];
+  const p = pages.find(pg => pg.originalIndex === (mergedPageTargets.get(hit.page) || hit.page)) || pages[hit.page - 1];
   const el = p && p.el;
   if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
@@ -1469,6 +1478,135 @@ function showDropzone(show) {
 }
 
 let progressiveRenderId = 0;
+const mergedPageTargets = new Map();
+
+async function prepareCompactOrders() {
+  mergedPageTargets.clear();
+  if (!cfg.compactLayout) return;
+  let previous = null;
+  for (const p of pages) {
+    const page = await pdfDoc.getPage(p.originalIndex);
+    const tc = await getPageText(page);
+    const table = getTableCols(tc.items);
+    const rows = PWCompactLayout.productRows(tc.items, table).map(row =>
+      PWCompactLayout.describeRow(row, extractSizeFromText(row.skuText, null) || '—'));
+    const text = tc.items.map(it => it.str || '').join(' ');
+    const order = text.match(/order\s*id\s*[:#]?\s*(\d{8,25})/i);
+    p.orderId = order ? order[1] : '';
+    p.customerMessage = PWCompactLayout.customerMessage(tc.items);
+    p.compactProducts = rows;
+    if (rows.length) { p.sizeText = rows[0].size; p.productName = rows[0].product; }
+    const viewport = page.getViewport({ scale: p.scale });
+    const ownPlan = PWCompactLayout.plan(tc.items, viewport, table, { ...p, productRows: rows });
+    p.compactSource = { items: tc.items, viewport, table };
+    p.hasShippingLayout = !!ownPlan;
+    const combinedMessage = [...new Set([previous && previous.customerMessage, p.customerMessage].filter(Boolean))].join(' · ');
+    const mergedPlan = previous && PWCompactLayout.plan(previous.compactSource.items,
+      previous.compactSource.viewport, previous.compactSource.table,
+      { ...previous, productRows: [...previous.compactProducts, ...rows], customerMessage: combinedMessage });
+    // Chỉ gom trang tiếp liền kề có cùng Order ID, bảng đọc đủ và không có khối vận chuyển.
+    if (!ownPlan && mergedPlan && previous && p.orderId && p.orderId === previous.orderId && (rows.length || p.customerMessage) &&
+      !/người\s*nhận|recipient/i.test(text) && previous.compactProducts.length + rows.length <= 2) {
+      previous.compactProducts.push(...rows);
+      previous.customerMessage = combinedMessage;
+      mergedPageTargets.set(p.originalIndex, previous.originalIndex);
+      p.el.remove();
+      p.base.width = 0; p.base.height = 0; p.ovl.width = 0; p.ovl.height = 0;
+    } else {
+      previous = ownPlan ? p : null;
+    }
+  }
+  pages = pages.filter(p => !mergedPageTargets.has(p.originalIndex));
+}
+
+function updateCompactStatus() {
+  const status = $('#compactStatus');
+  if (!status) return;
+  if (!cfg.compactLayout || !pages.length) { status.textContent = ''; return; }
+  const ready = pages.filter(p => p.rendered);
+  const compact = ready.filter(p => p.compactPlan).length;
+  const failed = ready.filter(p => !p.compactPlan);
+  status.dataset.warning = String(failed.length > 0);
+  status.textContent = compact + '/' + pages.length + ' phiếu gọn' +
+    (failed.length ? ' · ' + failed.length + ' giữ gốc' : '') +
+    (ready.length < pages.length ? ' · đang đọc' : '');
+  status.title = [...new Set(failed.map(p => p.compactFailure))].filter(Boolean).join('\n');
+}
+
+function drawPageWatermark(ctx, layer, p, image) {
+  if (!p.compactPlan) return drawLayerSync(ctx, layer, p.ptW, p.ptH, p.scale, image);
+  const top = p.compactPlan.footerY;
+  const height = p.base.height - top;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(0, top, p.base.width, height); ctx.clip();
+  ctx.translate(0, top);
+  drawLayerSync(ctx, layer, p.ptW, height / p.scale, p.scale, image);
+  ctx.restore();
+}
+
+function watermarkPageY(p, percent) {
+  return p.compactPlan ? (p.compactPlan.footerY + (p.base.height - p.compactPlan.footerY) * percent / 100) / p.base.height * 100 : percent;
+}
+
+function fitFooterMessage(ctx, options) {
+  const { text, W, top, bottom, scale, requestedSize, bold } = options;
+  const padding = W * .025;
+  const width = Math.min(W - padding * 2, W * clamp(Number(options.width) || 94, 10, 95) / 100);
+  const center = clamp(W * options.x / 100, padding + width / 2, W - padding - width / 2);
+  const available = Math.max(0, bottom - top);
+  const measure = size => {
+    ctx.font = `${bold ? 'bold ' : ''}${size}px Arial`;
+    const lines = wrapText(ctx, text, width);
+    return { lines, height: lines.length * size * 1.15, size };
+  };
+  let result = measure(requestedSize * scale);
+  if (result.height > available) {
+    let low = 0, high = result.size;
+    for (let i = 0; i < 24; i++) {
+      const mid = (low + high) / 2;
+      const candidate = measure(mid);
+      if (candidate.height <= available) low = mid;
+      else high = mid;
+    }
+    result = measure(low);
+  }
+  const align = ['left', 'center', 'right'].includes(options.align) ? options.align : 'center';
+  return { ...result, width, align, x: center + (align === 'left' ? -width / 2 : align === 'right' ? width / 2 : 0),
+    y: top + Math.max(0, available - result.height) * clamp(options.y, 0, 100) / 100 };
+}
+
+function drawFooterShopName(ctx, p) {
+  // Tên shop mặc định độc lập với công tắc của các layer watermark tuỳ chỉnh.
+  if (cfg.footerNameEnabled === false && cfg.footerMessageEnabled === false) return;
+  const W = p.base.width, H = p.base.height;
+  const freeHeight = p.compactPlan ? H - p.compactPlan.footerY : H * .2;
+  let fontSize = Math.min(W * .12, freeHeight * .32);
+  ctx.save();
+  const message = cfg.footerMessageEnabled === false ? '' : (cfg.footerMessageText === undefined ? defaultCfg().footerMessageText : String(cfg.footerMessageText));
+  const gap = W * .018, padding = Math.max(4, W * .025);
+  ctx.fillStyle = '#000000'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+  do {
+    ctx.font = `bold ${fontSize}px Arial`;
+    if (ctx.measureText('Hiếu Quỳnh').width <= W * .9) break;
+    fontSize--;
+  } while (fontSize > 8);
+  const nameHeight = cfg.footerNameEnabled !== false ? fontSize : 0;
+  if (nameHeight) ctx.fillText('Hiếu Quỳnh', W / 2, H - padding);
+  if (message.trim()) {
+    const layout = fitFooterMessage(ctx, { text: message, W,
+      top: (p.compactPlan ? p.compactPlan.footerY : H - freeHeight) + padding,
+      bottom: H - padding - nameHeight * 1.2 - (nameHeight ? gap : 0),
+      scale: p.scale, requestedSize: clamp(Number(cfg.footerMessageFontSize) || 16, 8, 40),
+      bold: cfg.footerMessageBold !== false, align: cfg.footerMessageAlign,
+      width: cfg.footerMessageWidth, x: cfg.footerMessageX === undefined ? 50 : cfg.footerMessageX,
+      y: cfg.footerMessageY === undefined ? 100 : cfg.footerMessageY });
+    ctx.font = `${cfg.footerMessageBold !== false ? 'bold ' : ''}${layout.size}px Arial`;
+    ctx.textAlign = layout.align;
+    ctx.textBaseline = 'top';
+    layout.lines.forEach((line, i) => ctx.fillText(line, layout.x, layout.y + i * layout.size * 1.15));
+  }
+  ctx.restore();
+}
 
 function drawOverlayForPage(p) {
   if (!p || !p.ovl) return;
@@ -1477,18 +1615,19 @@ function drawOverlayForPage(p) {
   if (cfg.enabled) {
     for (const layer of cfg.layers) {
       const ent = layer.type === 'image' ? getCachedImage(layer.dataUrl) : null;
-      drawLayerSync(ctx, layer, p.ptW, p.ptH, p.scale, ent);
+      drawPageWatermark(ctx, layer, p, ent);
     }
   }
-  if (cfg.sizeBadge && cfg.sizeBadge.enabled) {
+  if (!p.compactPlan && cfg.sizeBadge && cfg.sizeBadge.enabled) {
     drawSizeBadgeSync(ctx, p.sizeText, p.ptW, p.ptH, p.scale, true);
   }
-  if (cfg.qtyBadge && cfg.qtyBadge.enabled) {
+  if (!p.compactPlan && cfg.qtyBadge && cfg.qtyBadge.enabled) {
     const isSample = !!(cfg.qtyBadge.samplePreview && p.originalIndex === 1 && editing);
     if (p.qty > 1 || isSample) {
       drawQtyBadgeSync(ctx, p.qty, p.ptW, p.ptH, p.scale, true, isSample);
     }
   }
+  drawFooterShopName(ctx, p);
 }
 
 // Nút copy chỉ nằm trong DOM xem trước, không ghép vào canvas in/tải PDF.
@@ -1507,14 +1646,16 @@ function buildCopyCodeButtons(p, items, viewport) {
   if (mainCode) {
     const { item, code, tx, fontHeight } = mainCode;
     const right = tx[4] + item.width * viewport.scale;
+    const position = p.compactPlan ? PWCompactLayout.mapPoint(p.compactPlan, right, tx[5] - fontHeight / 2)
+      : { x: right, y: tx[5] - fontHeight / 2 };
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'copy-code';
     btn.title = 'Copy mã: ' + code;
     btn.setAttribute('aria-label', btn.title);
     btn.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>';
-    btn.style.left = clamp(right / viewport.width * 100, 0, 100) + '%';
-    btn.style.top = clamp((tx[5] - fontHeight / 2) / viewport.height * 100, 0, 100) + '%';
+    btn.style.left = clamp(position.x / viewport.width * 100, 0, 100) + '%';
+    btn.style.top = clamp(position.y / viewport.height * 100, 0, 100) + '%';
     btn.addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(code);
@@ -1536,7 +1677,6 @@ async function renderSinglePage(p) {
   try {
     const page = await pdfDoc.getPage(p.index);
     const copyText = await getPageText(page).catch(() => ({ items: [] }));
-    buildCopyCodeButtons(p, copyText.items, page.getViewport({ scale: p.scale }));
     if (!p.sizeText || !p.carrier || p.qty === undefined) {
       try {
         const tc = copyText;
@@ -1548,7 +1688,34 @@ async function renderSinglePage(p) {
     }
     const vp = page.getViewport({ scale: p.scale });
     await page.render({ canvasContext: p.base.getContext('2d'), viewport: vp }).promise;
+    p.compactPlan = null;
+    p.compactFailure = '';
+    if (cfg.compactLayout && typeof PWCompactLayout !== 'undefined') {
+      const table = getTableCols(copyText.items);
+      if (!p.productName && table) p.productName = table.productName;
+      p.compactPlan = PWCompactLayout.plan(copyText.items, vp, table, { ...p, productRows: p.compactProducts });
+      if (!p.compactPlan) {
+        p.compactFailure = !copyText.items.some(it => (it.str || '').trim())
+          ? 'PDF chỉ có ảnh, không có lớp chữ để dựng phiếu gọn. Hãy mở PDF gốc từ TikTok hoặc Lịch sử in.'
+          : 'Chưa nhận diện được mẫu vận chuyển hoặc bảng sản phẩm. Cần kiểm tra PDF gốc.';
+      }
+      if (p.compactPlan) {
+        const composed = document.createElement('canvas');
+        composed.width = p.base.width; composed.height = p.base.height;
+        PWCompactLayout.draw(composed.getContext('2d'), p.base, p.compactPlan);
+        const ctx = p.base.getContext('2d');
+        ctx.clearRect(0, 0, p.base.width, p.base.height);
+        ctx.drawImage(composed, 0, 0);
+        composed.width = 0; composed.height = 0;
+      }
+      p.el.dataset.layout = p.compactPlan ? 'compact' : 'original';
+      p.el.title = p.compactPlan ? 'Phiếu gọn — watermark ở vùng dưới' : p.compactFailure;
+      const printButton = p.el.querySelector('.print-order');
+      if (printButton && !p.compactPlan) printButton.textContent = 'In đơn này · Phiếu gốc';
+    }
+    buildCopyCodeButtons(p, copyText.items, vp);
     p.rendered = true;
+    if (typeof updateCompactStatus === 'function') updateCompactStatus();
     drawOverlayForPage(p);
   } catch (e) {
     console.warn('[PW] Lỗi render trang', p.index, e);
@@ -1601,13 +1768,14 @@ async function renderAllPages() {
   const container = $('#pages');
   container.innerHTML = '';
   pages = [];
+  updateCompactStatus();
   metadataScanned = false;
   isSorted = false;
   orderGroupsCount = 0;
   carrierGroupsCount = 0;
   const targetW = 900; // Tiết kiệm ~65% RAM, chống tràn bộ nhớ GPU khi in nhiều đơn
 
-  const total = pdfDoc.numPages;
+  let total = pdfDoc.numPages;
   if (!total) return;
 
   const firstPage = await pdfDoc.getPage(1);
@@ -1680,6 +1848,8 @@ async function renderAllPages() {
     pageEl.append(printButton);
   }
 
+  await prepareCompactOrders();
+  total = pages.length;
   showDropzone(false);
   $('#docName').textContent = docName;
   $('#docPages').textContent = total + ' trang';
@@ -2165,11 +2335,11 @@ function buildHandles() {
       h.className = 'wm-handle' + (cfg.enabled ? '' : ' off');
       h.dataset.layer = layer.id;
       h.style.left = layer.x + '%';
-      h.style.top = layer.y + '%';
+      h.style.top = watermarkPageY(p, layer.y) + '%';
       h.title = layer.type === 'text' ? (layer.text || 'Chữ') : 'Logo';
       p.el.append(h);
     }
-    if (cfg.sizeBadge && cfg.sizeBadge.enabled) {
+    if (!p.compactPlan && cfg.sizeBadge && cfg.sizeBadge.enabled) {
       const h = document.createElement('div');
       h.className = 'wm-handle size-handle';
       h.dataset.type = 'sizeBadge';
@@ -2178,7 +2348,7 @@ function buildHandles() {
       h.title = 'Size: ' + (p.sizeText || 'Chưa thấy size');
       p.el.append(h);
     }
-    if (cfg.qtyBadge && cfg.qtyBadge.enabled) {
+    if (!p.compactPlan && cfg.qtyBadge && cfg.qtyBadge.enabled) {
       const isSample = !!(cfg.qtyBadge.samplePreview && p.originalIndex === 1 && editing);
       if (p.qty > 1 || isSample) {
         const h = document.createElement('div');
@@ -2249,7 +2419,9 @@ window.addEventListener('pointermove', e => {
   if (!drag) return;
   const r = drag.pageEl.getBoundingClientRect();
   const dx = (e.clientX - drag.startX) / r.width * 100;
-  const dy = (e.clientY - drag.startY) / r.height * 100;
+  const dragPage = pages.find(p => p.el === drag.pageEl);
+  const zoneRatio = drag.layer && dragPage && dragPage.compactPlan ? 1 - dragPage.compactPlan.footerY / dragPage.base.height : 1;
+  const dy = (e.clientY - drag.startY) / (r.height * zoneRatio) * 100;
   const newX = clampPct(drag.initX + dx);
   const newY = clampPct(drag.initY + dy);
 
@@ -2285,7 +2457,8 @@ window.addEventListener('pointermove', e => {
   drag.layer.y = newY;
   $$('.wm-handle[data-layer="' + drag.layer.id + '"]').forEach(hh => {
     hh.style.left = drag.layer.x + '%';
-    hh.style.top = drag.layer.y + '%';
+    const page = pages.find(p => p.el === hh.closest('.page'));
+    hh.style.top = (page ? watermarkPageY(page, drag.layer.y) : drag.layer.y) + '%';
   });
   syncLayerInputs(drag.layer);
   scheduleRedraw();
@@ -2658,6 +2831,15 @@ function renderQtyBadgeCard() {
 }
 
 function renderSidebar() {
+  $('#footerMessageAlign').value = cfg.footerMessageAlign || 'center';
+  $('#footerMessageX').value = cfg.footerMessageX === undefined ? 50 : cfg.footerMessageX;
+  $('#footerMessageY').value = cfg.footerMessageY === undefined ? 100 : cfg.footerMessageY;
+  $('#footerMessageWidth').value = cfg.footerMessageWidth || 94;
+  $('#footerMessageEnabled').checked = cfg.footerMessageEnabled !== false;
+  $('#footerMessageText').value = cfg.footerMessageText === undefined ? defaultCfg().footerMessageText : cfg.footerMessageText;
+  $('#footerMessageFontSize').value = cfg.footerMessageFontSize || 16;
+  $('#footerMessageBold').checked = cfg.footerMessageBold !== false;
+  $('#footerNameEnabled').checked = cfg.footerNameEnabled !== false;
   if ($('#autoSortEnabled')) $('#autoSortEnabled').checked = !!cfg.autoSort;
   $('#wmEnabled').checked = !!cfg.enabled;
   $('#thermalMode').checked = !!cfg.thermal;
@@ -3092,15 +3274,16 @@ function composePageCanvas(p) {
   if (cfg.enabled) {
     for (const layer of cfg.layers) {
       const ent = layer.type === 'image' ? getCachedImage(layer.dataUrl) : null;
-      drawLayerSync(c, layer, p.ptW, p.ptH, p.scale, ent);
+      drawPageWatermark(c, layer, p, ent);
     }
   }
-  if (cfg.sizeBadge && cfg.sizeBadge.enabled) {
+  if (!p.compactPlan && cfg.sizeBadge && cfg.sizeBadge.enabled) {
     drawSizeBadgeSync(c, p.sizeText, p.ptW, p.ptH, p.scale, false);
   }
-  if (cfg.qtyBadge && cfg.qtyBadge.enabled) {
+  if (!p.compactPlan && cfg.qtyBadge && cfg.qtyBadge.enabled) {
     drawQtyBadgeSync(c, p.qty, p.ptW, p.ptH, p.scale, false);
   }
+  drawFooterShopName(c, p);
   return tmp;
 }
 
@@ -3126,7 +3309,8 @@ async function preparePrintRoot(force, onProgress, selectedPages = pages) {
     const wrap = document.createElement('div');
     wrap.className = 'print-page';
     wrap.style.width = p.ptW + 'pt';
-    wrap.style.height = p.ptH + 'pt';
+    // Chừa 1pt cho sai số quy đổi pixel/point của Chromium và driver máy in nhiệt.
+    wrap.style.height = Math.max(1, p.ptH - 1) + 'pt';
 
     const img = document.createElement('img');
     const pageCanvas = composePageCanvas(p);
@@ -3223,6 +3407,40 @@ async function downloadPdf() {
 
 // ---------- events ----------
 function wireEvents() {
+  for (const [id, event, read] of [
+    ['footerMessageAlign', 'change', el => el.value],
+    ['footerMessageX', 'input', el => clamp(Number(el.value) || 0, 0, 100)],
+    ['footerMessageY', 'input', el => clamp(Number(el.value) || 0, 0, 100)],
+    ['footerMessageWidth', 'input', el => clamp(Number(el.value) || 94, 10, 95)],
+    ['footerMessageEnabled', 'change', el => el.checked],
+    ['footerMessageText', 'input', el => el.value],
+    ['footerMessageFontSize', 'change', el => clamp(Number(el.value) || 16, 8, 40)],
+    ['footerMessageBold', 'change', el => el.checked]
+  ]) {
+    $('#' + id).addEventListener(event, e => {
+      cfg[id] = read(e.target); saveCfg(); drawOverlays();
+    });
+  }
+  $('#footerNameEnabled').addEventListener('change', e => {
+    cfg.footerNameEnabled = e.target.checked;
+    saveCfg();
+    drawOverlays();
+  });
+  const compactToggle = $('#compactLayout');
+  compactToggle.checked = cfg.compactLayout !== false;
+  compactToggle.addEventListener('change', async () => {
+    compactToggle.disabled = true;
+    setBusy('Đang đổi bố cục phiếu...');
+    try {
+      ++progressiveRenderId;
+      await Promise.allSettled(pages.map(p => p.renderPromise).filter(Boolean));
+      cfg.compactLayout = compactToggle.checked;
+      saveCfg();
+      searchIndex = null; searchHits = [];
+      if (pdfDoc) await renderAllPages();
+    } catch (e) { toast('Không đổi được bố cục: ' + (e && e.message || e)); }
+    finally { compactToggle.disabled = false; setBusy(null); }
+  });
   $('#btnPrint').onclick = printPdf;
   $('#btnDownload').onclick = downloadPdf;
 

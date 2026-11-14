@@ -26,6 +26,8 @@
       <button id="searchNext" class="tb-btn" title="Kết quả sau (Enter)">↓</button>
     </div>
     <div class="tb-right">
+      <label class="tb-btn" title="Gom phiếu TikTok, dành vùng dưới riêng cho watermark"><input type="checkbox" id="compactLayout"> Phiếu gọn</label>
+      <span id="compactStatus" role="status" aria-live="polite"></span>
       <button id="btnSortOrders" class="tb-btn hidden" title="Gom nhóm các tem có cùng tên sản phẩm và size đứng liền nhau để dễ soạn hàng">🔀 Sắp xếp theo SP & Size</button>
       <button id="btnOpenFile" class="tb-btn">Chọn PDF</button>
       <button id="btnHistory" class="tb-btn" title="Mở danh sách đơn đã lưu">Lịch sử in</button>
@@ -71,10 +73,30 @@
         <input type="checkbox" id="wmEnabled">
         <span>Bật watermark</span>
       </label>
+      <label class="wm-switch" title="Bật/tắt riêng chữ tên shop; trạng thái được lưu cùng cấu hình watermark">
+        <input type="checkbox" id="footerNameEnabled">
+        <span>Bật chữ “Hiếu Quỳnh” ở đáy phiếu</span>
+      </label>
       <label class="wm-switch">
         <input type="checkbox" id="thermalMode">
         <span>Máy in nhiệt - in đậm đen watermark</span>
       </label>
+      <div class="footer-message-settings">
+        <label class="wm-switch"><input type="checkbox" id="footerMessageEnabled"> Bật lời nhắn trên chữ Hiếu Quỳnh</label>
+        <label for="footerMessageText">Nội dung lời nhắn</label>
+        <textarea id="footerMessageText" rows="5"></textarea>
+        <label for="footerMessageFontSize">Cỡ chữ</label>
+        <input id="footerMessageFontSize" type="number" min="8" max="40" value="16">
+        <label><input id="footerMessageBold" type="checkbox" checked> In đậm</label>
+        <label for="footerMessageAlign">Căn chữ</label>
+        <select id="footerMessageAlign"><option value="left">Trái</option><option value="center">Giữa</option><option value="right">Phải</option></select>
+        <div class="footer-position-fields">
+          <label>X (%) <input id="footerMessageX" type="number" min="0" max="100"></label>
+          <label>Y (%) <input id="footerMessageY" type="number" min="0" max="100"></label>
+          <label>Rộng (%) <input id="footerMessageWidth" type="number" min="10" max="95"></label>
+        </div>
+        <p class="sb-hint">Vị trí trong vùng trống phía trên tên shop. Chữ tự thu nhỏ khi thiếu chỗ; cỡ chữ đã lưu không đổi.</p>
+      </div>
       <div id="sizeBadgeBox"></div>
       <div id="qtyBadgeBox"></div>
       <div id="layerList"></div>
@@ -103,6 +125,7 @@
   <script src="../pdfjs/pdf.min.js"></script>
   <script src="../pdfjs/pdf-lib.min.js"></script>
   <script src="../archive.js"></script>
+  <script src="compact-layout.js"></script>
   <script src="viewer.js"></script>
 </body>
 </html>
