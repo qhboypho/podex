@@ -2,6 +2,63 @@
 
 const $ = (s, el = document) => el.querySelector(s);
 let all = [];
+// Chỉ mục riêng trên máy: chuẩn bị khi mở lịch sử, không đọc PDF lúc gõ tìm kiếm.
+const pdfSearchText = new Map();
+let pdfSearchToken = 0;
+const PDF_SEARCH_KEY = 'pwPdfSearchIndexV1';
+let pdfSearchCacheLoaded = false;
+pdfjsLib.GlobalWorkerOptions.workerSrc = chrome.runtime.getURL('pdfjs/pdf.worker.min.js');
+
+function compactSearchText(text) {
+  return String(text || '').replace(/\s+/g, '').toLowerCase();
+}
+
+async function searchStoredPdfs(token) {
+  if (!pdfSearchCacheLoaded) {
+    try {
+      const cached = await chrome.storage.local.get({ [PDF_SEARCH_KEY]: {} });
+      for (const [id, text] of Object.entries(cached[PDF_SEARCH_KEY] || {})) {
+        if (typeof text === 'string') pdfSearchText.set(id, text);
+      }
+    } catch (e) { console.warn('[PW] Không đọc được chỉ mục tìm kiếm:', e); }
+    pdfSearchCacheLoaded = true;
+  }
+  if (token !== pdfSearchToken) return;
+  const liveIds = new Set(all.map(m => m.id));
+  for (const id of pdfSearchText.keys()) if (!liveIds.has(id)) pdfSearchText.delete(id);
+  render();
+  const records = all.filter(m => !pdfSearchText.has(m.id));
+  let failures = 0;
+  for (let i = 0; i < records.length; i++) {
+    if (token !== pdfSearchToken) return;
+    const m = records[i];
+    if (pdfSearchText.has(m.id)) continue;
+    let task;
+    try {
+      const rec = await PWArchive.getFull(m.id);
+      if (token !== pdfSearchToken) return;
+      if (!rec || !rec.data) continue;
+      task = pdfjsLib.getDocument({ data: new Uint8Array(await (await fetch(rec.data)).arrayBuffer()) });
+      const doc = await task.promise;
+      let text = '';
+      for (let page = 1; page <= doc.numPages; page++) {
+        if (token !== pdfSearchToken) return;
+        const tc = await (await doc.getPage(page)).getTextContent();
+        text += compactSearchText(tc.items.map(it => it.str || '').join('')) + '\n';
+      }
+      pdfSearchText.set(m.id, text);
+      // Lưu từng file để lần mở sau tiếp tục phần còn thiếu, không phải quét lại.
+      await chrome.storage.local.set({ [PDF_SEARCH_KEY]: Object.fromEntries(pdfSearchText) });
+      if (token === pdfSearchToken) render();
+    } catch (e) {
+      failures++;
+      console.warn('[PW] Không đọc được PDF để tìm mã:', m.id, e);
+    } finally {
+      if (task) await task.destroy().catch(() => {});
+    }
+  }
+  if (token === pdfSearchToken && failures) console.warn('[PW] Có ' + failures + ' PDF chưa lập được chỉ mục.');
+}
 
 function fmtSize(n) {
   if (!n) return '';
@@ -43,7 +100,10 @@ function matchQ(m, q) {
     (m.code || '').toLowerCase().includes(q) ||
     (m.file || '').toLowerCase().includes(q) ||
     (m.prod || '').toLowerCase().includes(q) ||
-    (m.shop || '').toLowerCase().includes(q)
+    (m.shop || '').toLowerCase().includes(q) ||
+    (/^[a-z0-9]{6,}$/i.test(compactSearchText(q)) &&
+      ((pdfSearchText.get(m.id) || '').includes(compactSearchText(q)) ||
+        compactSearchText(m.code).includes(compactSearchText(q))))
   );
 }
 
@@ -224,6 +284,7 @@ async function load() {
     await PWArchive.maybeSweep();
     all = await PWArchive.list();
     render();
+    searchStoredPdfs(++pdfSearchToken).catch(e => console.warn('[PW] Lập chỉ mục tìm kiếm lỗi:', e));
   } catch (e) {
     all = [];
     render();

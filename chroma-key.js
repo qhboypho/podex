@@ -176,6 +176,13 @@
     const imageData = ctx.getImageData(0, 0, width, height);
     const mode = options.mode || 'auto';
     const data = imageData.data;
+    // Already-cut-out artwork must retain every colour, including green motifs.
+    // Return the original blob so even partially transparent edge pixels stay exact.
+    if ((mode === 'auto' || mode === 'auto-all') && !options.force) {
+      for (let i = 3; i < data.length; i += 4) {
+        if (data[i] < 255) return { blob: inputBlob, changed: false, mode: null };
+      }
+    }
 
     const tryGreen = () => {
       const opts = options.force

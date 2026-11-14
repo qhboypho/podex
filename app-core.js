@@ -623,7 +623,27 @@ function removeLayerGroup(scene, id) {
   return {...scene, layerGroups:(scene.layerGroups || []).filter(g => g.id !== id)};
 }
 
-function duplicateLayers(scene, keys, groupId) {
+function deleteLayers(scene, keys) {
+  const selected=new Set(keys),back=scene.view==='back';
+  let next={...scene};
+  for(const [type,listKey] of [['text',back?'backTextItems':'textItems'],['icon',back?'backIconItems':'iconItems'],['artwork',back?'backOverlays':'overlays']]) {
+    next[listKey]=scene[listKey].filter(item=>!selected.has(`${type}:${item.id}`));
+  }
+  next.layerGroups=(scene.layerGroups||[]).map(g=>g.side===scene.view?{...g,keys:g.keys.filter(key=>!selected.has(key))}:g).filter(g=>g.keys.length>1);
+  if(next.activeDecor && selected.has(`${next.activeDecor.type}:${next.activeDecor.id}`)) next.activeDecor=null;
+  const overlays=back?next.backOverlays:next.overlays;
+  if(!overlays.some(item=>item.id===next.activeOverlayId)) next.activeOverlayId=overlays.at(-1)?.id ?? null;
+  return withLegacy(next);
+}
+
+function deleteLayerGroup(scene,id) {
+  const group=(scene.layerGroups||[]).find(g=>g.id===id);
+  if(!group) return scene;
+  const next=deleteLayers({...scene,view:group.side},group.keys);
+  return withLegacy({...next,view:scene.view});
+}
+
+function duplicateLayers(scene, keys, groupId, options={}) {
   const group=(scene.layerGroups || []).find(g=>g.id===groupId && g.side===scene.view);
   const lists=scene.view==='back'?{text:'backTextItems',icon:'backIconItems',artwork:'backOverlays'}:{text:'textItems',icon:'iconItems',artwork:'overlays'};
   const sources=[...new Set(group?group.keys:(keys || []))].flatMap(key=>{
@@ -632,8 +652,9 @@ function duplicateLayers(scene, keys, groupId) {
     return item?[{type,item,listKey}]:[];
   });
   if(!sources.length) return {scene,copies:[],groupId:null};
-  const dx=Math.max(0,Math.min(3,...sources.map(({item})=>97-item.x)));
-  const dy=Math.max(0,Math.min(3,...sources.map(({item})=>97-item.y)));
+  const offset=options.offset===0?0:3;
+  const dx=Math.max(0,Math.min(offset,...sources.map(({item})=>97-item.x)));
+  const dy=Math.max(0,Math.min(offset,...sources.map(({item})=>97-item.y)));
   let next={...scene};const copies=[];
   for(const {type,item,listKey} of sources) {
     const id=type==='artwork'?++_overlayIdCounter:++_decorIdCounter;
@@ -643,9 +664,11 @@ function duplicateLayers(scene, keys, groupId) {
     copies.push({type,sourceId:item.id,id,dx,dy});
   }
   let newGroupId=null;
-  if(group && copies.length>1) {
+  const copiedKeys=new Map(copies.map(c=>[`${c.type}:${c.sourceId}`,`${c.type}:${c.id}`]));
+  const groups=group?[group]:options.preserveGroups?(scene.layerGroups||[]).filter(g=>g.side===scene.view && g.keys.every(key=>copiedKeys.has(key))):[];
+  for(const sourceGroup of groups) {
     newGroupId=`group-copy-${++_decorGroupIdCounter}-${Date.now()}`;
-    next.layerGroups=[...(scene.layerGroups||[]),{...group,id:newGroupId,name:`${(group.name || 'Nhóm').slice(0,70)} — bản sao`,keys:copies.map(c=>`${c.type}:${c.id}`)}];
+    next.layerGroups=[...(next.layerGroups||[]),{...sourceGroup,id:newGroupId,name:`${(sourceGroup.name || 'Nhóm').slice(0,70)} — bản sao`,keys:sourceGroup.keys.map(key=>copiedKeys.get(key)).filter(Boolean)}];
   }
   const decor=copies.find(c=>c.type!=='artwork'),art=copies.find(c=>c.type==='artwork');
   next.activeDecor=decor?{type:decor.type,id:decor.id}:null;
@@ -1230,6 +1253,8 @@ globalThis.FormCore = {
   updateDirectOverlay,
   updateLayerGroup,
   removeLayerGroup,
+  deleteLayerGroup,
+  deleteLayers,
   isLayerGroupHidden,
   toggleLayerGroupHidden,
   updateTextItem,

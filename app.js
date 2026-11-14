@@ -1452,13 +1452,31 @@
     }
   }
 
+  const automaticBaseCutouts = new WeakMap();
+  async function prepareBaseAsset(blob, name, metadata) {
+    if(!ChromaKey?.processBlob || typeof createImageBitmap!=='function') return {blob,name,metadata};
+    let pending=automaticBaseCutouts.get(blob);
+    if(!pending) {
+      pending=ChromaKey.processBlob(blob,{mode:'auto-all',force:false}).catch(()=>({blob,changed:false}));
+      automaticBaseCutouts.set(blob,pending);
+    }
+    const result=await pending;
+    return result.changed
+      ? {blob:result.blob,name:name.replace(/\.[^/.]+$/,'')+'-nensuot.png',metadata,greenSourceBlob:blob}
+      : {blob,name,metadata};
+  }
+
   async function applyLibraryBase(entry) {
+    const revision=invalidatePending('base');
     // Lưu chỉnh sửa của phôi hiện tại trước khi chuyển.
     await syncCurrentBaseToLibrary();
-    const url = URL.createObjectURL(entry.blob);
-    scene = Core.setBase(scene, { name: entry.name, src: url, metadata: entry.metadata });
+    setMessage(element.baseMessage,'Đang chuẩn bị phôi và tự động tách nền…');
+    const asset=await prepareBaseAsset(entry.blob,entry.name,entry.metadata);
+    if(revision!==revisions.base) return;
+    const url = URL.createObjectURL(asset.blob);
+    scene = Core.setBase(scene, { name: asset.name, src: url, metadata: entry.metadata });
     replaceObjectUrl('base', url);
-    fileBlobs.base = { blob: entry.blob, name: entry.name, metadata: entry.metadata };
+    fileBlobs.base = asset;
     garmentDispCache = null;
     // Mask cọ per-overlay theo toạ độ artboard — giữ nguyên khi đổi phôi.
     currentLibraryBaseId = entry.id;
@@ -1630,9 +1648,13 @@
       }
 
       if (kind === 'base') {
-        scene = Core.setBase(scene, { name: file.name, src: url, metadata });
-        replaceObjectUrl('base', url);
-        fileBlobs.base = makeAsset(file, metadata);
+        const asset=await prepareBaseAsset(file,file.name,metadata);
+        if(revision!==revisions[kind]) {URL.revokeObjectURL(url);return;}
+        const baseUrl=asset.blob===file?url:URL.createObjectURL(asset.blob);
+        if(baseUrl!==url) URL.revokeObjectURL(url);
+        scene = Core.setBase(scene, { name: asset.name, src: baseUrl, metadata });
+        replaceObjectUrl('base', baseUrl);
+        fileBlobs.base = asset;
         garmentDispCache = null; // invalidate displacement map when garment changes
         // Mask cọ per-overlay giữ nguyên khi đổi phôi.
         // Lưu phôi vào thư viện để lần sau bấm là dùng lại ngay.
@@ -2862,191 +2884,8 @@
     } catch {}
   }
 
-  async function drawWatermark(ctx, W, H, logo) {
-    const logoImgEl = logo.src ? await loadImage(logo.src) : null;
-    // k: hệ số scale từ reference width → canvas thực. Đảm bảo watermark
-    // xuất hiện cùng tỷ lệ trên mọi canvas (preview nhỏ lẫn export 4096px).
-    const k = W / REFERENCE_WM_WIDTH;
-    const ts = Math.max(1, (logo.textSize || 32) * k);
-    const ls = Math.max(1, (logo.logoSizePx || 80) * k);
-    const fontStr = `${logo.textStyle || 'normal'} ${ts}px "${logo.textFont || 'Arial'}", sans-serif`;
-    const wmType = logo.wmType || 'logo';
-
-    // Nạp sẵn font trước khi vẽ bất kỳ text watermark nào (single lẫn grid).
-    if (wmType === 'text' || wmType === 'both' || (wmType === 'logo' && !logoImgEl)) {
-      const sample = (logo.textContent || '© FORM') + (logo.name || 'FORM');
-      await ensureFont(fontStr, sample);
-    }
-
-    // ── GRID LINES (drawn before watermarks, on the base alpha) ──
-    if (logo.mode === 'grid' && logo.showGridLines) {
-      ctx.save();
-      ctx.globalAlpha = logo.gridLineOpacity != null ? logo.gridLineOpacity : 0.2;
-      ctx.strokeStyle = logo.gridLineColor || '#ffffff';
-      ctx.lineWidth = (logo.gridLineWidth || 1) * k;
-      if (logo.gridLineStyle === 'dashed') ctx.setLineDash([8 * k, 8 * k]);
-      else if (logo.gridLineStyle === 'dotted') ctx.setLineDash([2 * k, 6 * k]);
-      else ctx.setLineDash([]);
-      const cols = logo.gridCols || 4, rows = logo.gridRows || 4;
-      const cellW = W / cols, cellH = H / rows;
-      for (let c = 1; c < cols; c++) { ctx.beginPath(); ctx.moveTo(c * cellW, 0); ctx.lineTo(c * cellW, H); ctx.stroke(); }
-      for (let r = 1; r < rows; r++) { ctx.beginPath(); ctx.moveTo(0, r * cellH); ctx.lineTo(W, r * cellH); ctx.stroke(); }
-      ctx.restore();
-    }
-
-    // ── WATERMARK ──
-    ctx.save();
-    ctx.globalAlpha = logo.opacity;
-    ctx.globalCompositeOperation = logo.blendMode || 'source-over';
-
-    // Draw one watermark item centered at (cx, cy). Rotation applied by caller when needed.
-    const drawSingle = (cx, cy) => {
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate((logo.rotation || 0) * Math.PI / 180);
-
-      const showText = wmType === 'text' || wmType === 'both';
-      const showLogo = (wmType === 'logo' || wmType === 'both') && logoImgEl;
-
-      if (showText) {
-        ctx.font = fontStr;
-        ctx.fillStyle = logo.textColor || '#ffffff';
-        if ((logo.shadowBlur || 0) > 0) {
-          ctx.shadowBlur = logo.shadowBlur * k;
-          ctx.shadowColor = logo.shadowColor || '#000000';
-        }
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(logo.textContent || '© FORM', 0, (wmType === 'both' && logoImgEl) ? ts * 0.7 : 0);
-        ctx.shadowBlur = 0;
-      } else if (wmType === 'logo' && !logoImgEl) {
-        // fallback text when 'logo' selected but none uploaded
-        ctx.font = fontStr;
-        ctx.fillStyle = logo.textColor || '#ffffff';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(logo.name || 'FORM', 0, 0);
-      }
-
-      if (showLogo) {
-        const offsetY = (wmType === 'both') ? -ls * 0.55 : 0;
-        ctx.drawImage(logoImgEl, -ls / 2, -ls / 2 + offsetY, ls, ls);
-      }
-
-      ctx.restore();
-    };
-
-    if (logo.mode === 'grid') {
-      const cols = logo.gridCols || 4, rows = logo.gridRows || 4;
-      const cellW = W / cols, cellH = H / rows;
-      const extraSpH = (logo.spacingH || 0) * k;
-      const extraSpV = (logo.spacingV || 0) * k;
-      const sCellW = cellW + extraSpH;
-      const sCellH = cellH + extraSpV;
-      const pattern = logo.gridType || 'diagonal';
-
-      if (pattern === 'diagonal') {
-        for (let r = 0; r < rows; r++) {
-          for (let c = 0; c < cols; c++) {
-            drawSingle((c + 0.5) * sCellW - extraSpH * cols / 2, (r + 0.5) * sCellH - extraSpV * rows / 2);
-          }
-        }
-      } else if (pattern === 'straight') {
-        ctx.save();
-        ctx.translate(W / 2, H / 2);
-        for (let r = -rows; r <= rows; r++) {
-          for (let c = -cols; c <= cols; c++) {
-            drawSingle(c * sCellW, r * sCellH);
-          }
-        }
-        ctx.restore();
-      } else if (pattern === 'brick') {
-        for (let r = 0; r < rows * 2; r++) {
-          const offset = (r % 2 === 1) ? sCellW * 0.5 : 0;
-          for (let c = 0; c < cols; c++) {
-            const cx = c * sCellW + offset + sCellW * 0.5;
-            const cy = r * (sCellH * 0.5) + sCellH * 0.25;
-            if (cx < W + sCellW && cy < H + sCellH && cx > -sCellW && cy > -sCellH) drawSingle(cx, cy);
-          }
-        }
-      } else if (pattern === 'radial') {
-        const angles = [0, 60, 120, 180, 240, 300];
-        const maxR = Math.sqrt(W * W + H * H) / 2;
-        const numRings = Math.max(rows, cols);
-        const ringStep = maxR / numRings;
-        angles.forEach(angleDeg => {
-          for (let ring = 0; ring < numRings; ring++) {
-            const r = (ring + 0.5) * ringStep;
-            const rad = angleDeg * Math.PI / 180;
-            drawSingle(W / 2 + r * Math.cos(rad), H / 2 + r * Math.sin(rad));
-          }
-        });
-      } else if (pattern === 'scatter') {
-        const lcg = (s) => (s * 1664525 + 1013904223) % 4294967296;
-        let s = 42;
-        const total = rows * cols;
-        for (let i = 0; i < total; i++) {
-          s = lcg(s); const nx = s / 4294967296;
-          s = lcg(s); const ny = s / 4294967296;
-          s = lcg(s); const na = s / 4294967296;
-          const cx = nx * W, cy = ny * H;
-          ctx.save();
-          ctx.translate(cx, cy);
-          ctx.rotate((na * 120 - 60) * Math.PI / 180);
-          ctx.translate(-cx, -cy);
-          drawSingle(cx, cy);
-          ctx.restore();
-        }
-      } else if (pattern === 'cross') {
-        for (let r = 0; r < rows * 2; r++) {
-          for (let c = 0; c < cols; c++) {
-            const cx = (c + 0.5) * sCellW;
-            const cy = (r + 0.5) * (sCellH * 0.5);
-            if (cx < W + sCellW && cy < H + sCellH) {
-              drawSingle(cx, cy);
-              ctx.save();
-              ctx.translate(cx, cy);
-              ctx.rotate(Math.PI / 2);
-              ctx.translate(-cx, -cy);
-              drawSingle(cx, cy);
-              ctx.restore();
-            }
-          }
-        }
-      }
-    } else {
-      // single mode — position by percentage; the single-mode "Tỷ lệ" slider (logo.scale)
-      // multiplies the base sizes so that control stays meaningful.
-      const mult = logo.scale || 1;
-      const singleFont = `${logo.textStyle || 'normal'} ${ts * mult}px "${logo.textFont || 'Arial'}", sans-serif`;
-      const cx = W * logo.x / 100, cy = H * logo.y / 100;
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate((logo.rotation || 0) * Math.PI / 180);
-      const showText = wmType === 'text' || wmType === 'both';
-      const showLogo = (wmType === 'logo' || wmType === 'both') && logoImgEl;
-      const lsm = ls * mult;
-      if (showText) {
-        ctx.font = singleFont;
-        ctx.fillStyle = logo.textColor || '#ffffff';
-        if ((logo.shadowBlur || 0) > 0) { ctx.shadowBlur = logo.shadowBlur * k; ctx.shadowColor = logo.shadowColor || '#000000'; }
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(logo.textContent || '© FORM', 0, (wmType === 'both' && logoImgEl) ? ts * mult * 0.7 : 0);
-        ctx.shadowBlur = 0;
-      } else if (wmType === 'logo' && !logoImgEl) {
-        ctx.font = singleFont;
-        ctx.fillStyle = logo.textColor || '#ffffff';
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(logo.name || 'FORM', 0, 0);
-      }
-      if (showLogo) {
-        const offsetY = (wmType === 'both') ? -lsm * 0.55 : 0;
-        ctx.drawImage(logoImgEl, -lsm / 2, -lsm / 2 + offsetY, lsm, lsm);
-      }
-      ctx.restore();
-    }
-
-    ctx.restore();
+  async function drawWatermark(ctx,W,H,logo) {
+    return globalThis.FormWatermarkEngine.draw(ctx,W,H,logo);
   }
 
   // Test hook: expose the watermark renderer for automated parity checks.
@@ -3224,7 +3063,7 @@
         groupFrame.appendChild(handle);
       }
       const bar=document.createElement('div'); bar.className='workspace-group-bar';
-      for (const [action,label] of [['move','Kéo nhóm'],['group','Nhóm'],['ungroup','Tách nhóm']]) {
+      for (const [action,label] of [['group','Nhóm'],['ungroup','Tách nhóm'],['delete','Xoá nhóm']]) {
         const button=document.createElement('button');button.type='button';button.dataset.groupAction=action;button.textContent=label;bar.appendChild(button);
       }
       bar.addEventListener('click',event=>{
@@ -3232,6 +3071,7 @@
         event.stopPropagation();
         if(action==='group') groupSelected();
         if(action==='ungroup') ungroupSelected();
+        if(action==='delete') deleteWorkspaceGroup();
       });
       groupFrame.appendChild(bar);
       element.artboard.appendChild(groupFrame);
@@ -3273,6 +3113,13 @@
       const valid=new Set(selectableLayers().map(item=>`${item.type}:${item.id}`));
       if(mode==='pan') {
         selectionGesture={kind:'pan',id:event.pointerId,start:{x:event.clientX,y:event.clientY},pan:{...workspaceView}};
+      } else if(event.altKey && !corner && !target.closest('.decor-handle,.artwork-transform') && ((key && valid.has(key)) || action==='move')) {
+        if(pendingMaskAssets || pendingMaskRestore) {showToast('Đợi khôi phục mask xong rồi kéo bản sao.');event.preventDefault();event.stopImmediatePropagation();return;}
+        const initial=new Set(multiSelectKeys),original=scene;
+        if(key && !multiSelectKeys.has(key)) setLayerSelection(expandLayerGroups([key]));
+        const items=selectedLayers();
+        if(!items.length) return;
+        selectionGesture={kind:'move',duplicate:true,items:items.map(item=>({...item})),initial,original,rect,id:event.pointerId,start:{x:event.clientX,y:event.clientY}};
       } else if(key && valid.has(key) && (event.ctrlKey || event.metaKey)) {
         const keys=new Set(multiSelectKeys);
         if(!keys.size) {
@@ -3322,6 +3169,14 @@
       const dx=event.clientX-g.start.x,dy=event.clientY-g.start.y;
       if(Math.hypot(dx,dy)>3) g.moved=true;
       if(!g.moved) return;
+      if(g.duplicate && !g.copies) {
+        const result=Core.duplicateLayers(scene,g.items.map(item=>`${item.type}:${item.id}`),null,{offset:0,preserveGroups:true});
+        copyWorkspaceArtworkAssets(result);
+        g.copies=result.copies;
+        scene=result.scene;
+        setLayerSelection(result.copies.map(c=>`${c.type}:${c.id}`));
+        g.items=selectedLayers().map(item=>({...item}));
+      }
       if(g.kind==='pan'){element.stageWell.classList.add('panning');setWorkspaceView({panX:g.pan.panX+dx,panY:g.pan.panY+dy});return;}
       if(g.kind==='marquee') {
         const box=G.rectangle(g.start,{x:event.clientX,y:event.clientY},event.shiftKey);
@@ -3366,6 +3221,9 @@
         else if(item.type==='icon') scene=Core.updateIconItem(scene,patch,item.id);
         else scene=Core.updateDirectOverlay(scene,patch,item.id);
       }
+      if(g.copies) {
+        for(const copy of g.copies.filter(c=>c.type==='artwork')) copyArtworkMask(copy.sourceId,copy.id,moveX,moveY);
+      }
       markDirty();render();
     });
     function finishSelectionGesture(event,cancel=false) {
@@ -3373,7 +3231,13 @@
       selectionGesture=null;
       element.stageWell.classList.remove('panning');
       if(marqueeBox) marqueeBox.style.display='none';
-      if(cancel){if(g.original) scene=g.original;if(g.initial) setLayerSelection(g.initial);}
+      if(cancel){
+        if(g.original) scene=g.original;if(g.initial) setLayerSelection(g.initial);
+        for(const copy of g.copies || []) if(copy.type==='artwork') {
+          deleteOverlayMask(copy.id);delete artworkBlobs[copy.id];delete overlayLibraryIds[copy.id];
+          if(artworkUrls[copy.id]) {URL.revokeObjectURL(artworkUrls[copy.id]);delete artworkUrls[copy.id];}
+        }
+      }
       else if(g.kind==='marquee' && !g.moved && !g.add) setLayerSelection([]);
       if(element.stageWell.hasPointerCapture(g.id)) element.stageWell.releasePointerCapture(g.id);
       selectionClickUntil=Date.now()+350;
@@ -4503,12 +4367,12 @@
       const id=escapeHtml(group.id),name=escapeHtml(group.name || 'Nhóm');
       const active=keys.every(key=>multiSelectKeys.has(key));
       const hidden=Core.isLayerGroupHidden(scene,group.id);
-      html+=`<section class="layer-folder${active?' is-selected':''}" data-folder="${id}"><div class="layer-folder-header">`
+      html+=`<section class="layer-folder${active?' is-selected':''}" data-folder="${id}"><div class="layer-folder-header" data-folder-header="${id}">`
         +`<button type="button" class="folder-eye${hidden?' is-hidden':''}" data-folder-eye="${id}" aria-label="${hidden?'Hiện':'Ẩn'} cả nhóm ${name}" title="${hidden?'Hiện':'Ẩn'} cả nhóm" aria-pressed="${!hidden}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8s2.5-4 6.5-4 6.5 4 6.5 4-2.5 4-6.5 4-6.5-4-6.5-4Z"/><circle cx="8" cy="8" r="1.5"/>${hidden?'<path d="m2 2 12 12"/>':''}</svg></button>`
-        +`<button type="button" data-folder-toggle="${id}" aria-expanded="${!group.collapsed}" aria-label="${group.collapsed?'Mở':'Thu gọn'} folder">${group.collapsed?'▸':'▾'}</button>`
-        +`<button type="button" class="layer-folder-select" data-folder-select="${id}" title="Chọn nhóm · Nhấp đúp hoặc F2 để đổi tên"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 5h6l2 2h8v10H2Z"/></svg><span>${name} (${keys.length})</span></button>`
+        +`<button type="button" class="layer-folder-select" data-folder-select="${id}" aria-expanded="${!group.collapsed}" title="Bấm để đóng/mở nhóm · Ctrl + bấm chọn nhiều · Nhấp đúp đổi tên"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 5h6l2 2h8v10H2Z"/></svg><span>${name} (${keys.length})</span></button>`
         +`<button type="button" data-folder-duplicate="${id}" title="Duplicate nhóm (Ctrl+D)" aria-label="Duplicate nhóm">⧉</button>`
-        +`<button type="button" data-folder-ungroup="${id}" title="Tách nhóm — giữ nguyên các layer">Ungroup</button></div>`
+        +`<button type="button" data-folder-ungroup="${id}" title="Tách nhóm — giữ nguyên các layer">Ungroup</button>`
+        +`<button type="button" class="folder-delete" data-folder-delete="${id}" title="Xoá nhóm và các layer bên trong" aria-label="Xoá nhóm ${name}">✕</button></div>`
         +`<div class="layer-folder-children"${group.collapsed?' hidden':''}>`;
       for(const key of keys) {
         grouped.add(key);
@@ -4523,6 +4387,7 @@
     for(const [key,row] of rowHtml) if(!grouped.has(key)) html+=row;
     element.decorList.innerHTML = html;
 
+    element.decorList.querySelectorAll('[data-folder-delete]').forEach(button=>button.addEventListener('click',()=>deleteWorkspaceGroup(button.dataset.folderDelete)));
     element.decorList.querySelectorAll('[data-folder-duplicate]').forEach(button=>button.addEventListener('click',()=>duplicateWorkspaceLayers([],button.dataset.folderDuplicate)));
     element.decorList.querySelectorAll('[data-decor-duplicate]').forEach(button=>button.addEventListener('click',event=>{
       event.stopPropagation();duplicateWorkspaceLayers([button.dataset.decorDuplicate]);
@@ -4539,16 +4404,21 @@
       }
       markDirty();render();
     }));
-    element.decorList.querySelectorAll('[data-folder-select]').forEach(button=>button.addEventListener('click',event=>{
-      const group=scene.layerGroups.find(g=>g.id===button.dataset.folderSelect);
-      if(group) {
-        // Keep the clicked title in the DOM so the second click produces dblclick.
-        selectListLayers(group.keys,event,true);
+    const clickFolder=(id,event)=>{
+      const group=scene.layerGroups.find(g=>g.id===id);
+      if(!group) return;
+      if(!event.ctrlKey && !event.metaKey && event.detail<2) {
+        scene=Core.updateLayerGroup(scene,id,{collapsed:!group.collapsed});markDirty();
       }
-    }));
-    element.decorList.querySelectorAll('[data-folder-toggle]').forEach(button=>button.addEventListener('click',()=>{
-      const group=scene.layerGroups.find(g=>g.id===button.dataset.folderToggle);
-      if(group) {scene=Core.updateLayerGroup(scene,group.id,{collapsed:!group.collapsed});markDirty();render();}
+      selectListLayers(group.keys,event,true);
+      const folder=[...element.decorList.querySelectorAll('[data-folder]')].find(node=>node.dataset.folder===id);
+      const collapsed=scene.layerGroups.find(g=>g.id===id)?.collapsed;
+      folder.querySelector('.layer-folder-children').hidden=Boolean(collapsed);
+      folder.querySelector('[data-folder-select]').setAttribute('aria-expanded',String(!collapsed));
+    };
+    element.decorList.querySelectorAll('[data-folder-select]').forEach(button=>button.addEventListener('click',event=>clickFolder(button.dataset.folderSelect,event)));
+    element.decorList.querySelectorAll('[data-folder-header]').forEach(header=>header.addEventListener('click',event=>{
+      if(!event.target.closest('button,input')) clickFolder(header.dataset.folderHeader,event);
     }));
     element.decorList.querySelectorAll('[data-folder-ungroup]').forEach(button=>button.addEventListener('click',()=>{
       scene=Core.removeLayerGroup(scene,button.dataset.folderUngroup);
@@ -4714,14 +4584,18 @@
   });
 
   // ── Nhóm / tách nhóm (Ctrl+G / Ctrl+Shift+G) ──────────────────────────────
-  async function duplicateWorkspaceLayers(keys, groupId) {
-    const side=scene.view;
-    try {
-      if(pendingMaskRestore) await pendingMaskRestore;
-      if(pendingMaskAssets) await restorePendingMasks(element.artboard.clientWidth,element.artboard.clientHeight);
-      if(scene.view!==side) return;
-      const result=Core.duplicateLayers(scene,keys,groupId);
-      if(!result.copies.length) return;
+  function copyArtworkMask(sourceId,id,dx,dy) {
+    const mask=overlayMasks.get(sourceId);
+    if(!mask) return;
+    const {width,height}=mask.canvas;
+    const cloned=ensureOverlayMask(id,width,height);
+    const x=dx*width/100,y=dy*height/100;
+    cloned.ctx.clearRect(0,0,width,height);cloned.ctx.fillStyle='#fff';cloned.ctx.fillRect(0,0,width,height);
+    cloned.ctx.save();cloned.ctx.beginPath();cloned.ctx.rect(x,y,width,height);cloned.ctx.clip();
+    cloned.ctx.globalCompositeOperation='copy';cloned.ctx.drawImage(mask.canvas,x,y);cloned.ctx.restore();
+  }
+
+  function copyWorkspaceArtworkAssets(result) {
       for(const copy of result.copies.filter(c=>c.type==='artwork')) {
         const asset=artworkBlobs[copy.sourceId];
         if(asset) {
@@ -4730,15 +4604,19 @@
           const overlay=Core.getOverlayById(result.scene,copy.id);overlay.artwork={...overlay.artwork,src:url};
         }
         if(overlayLibraryIds[copy.sourceId]) overlayLibraryIds[copy.id]=overlayLibraryIds[copy.sourceId];
-        const mask=overlayMasks.get(copy.sourceId);
-        if(mask) {
-          const {width,height}=mask.canvas;
-          const cloned=ensureOverlayMask(copy.id,width,height);
-          const x=copy.dx*width/100,y=copy.dy*height/100;
-          cloned.ctx.save();cloned.ctx.beginPath();cloned.ctx.rect(x,y,width,height);cloned.ctx.clip();
-          cloned.ctx.globalCompositeOperation='copy';cloned.ctx.drawImage(mask.canvas,x,y);cloned.ctx.restore();
-        }
+        copyArtworkMask(copy.sourceId,copy.id,copy.dx,copy.dy);
       }
+  }
+
+  async function duplicateWorkspaceLayers(keys, groupId) {
+    const side=scene.view;
+    try {
+      if(pendingMaskRestore) await pendingMaskRestore;
+      if(pendingMaskAssets) await restorePendingMasks(element.artboard.clientWidth,element.artboard.clientHeight);
+      if(scene.view!==side) return;
+      const result=Core.duplicateLayers(scene,keys,groupId);
+      if(!result.copies.length) return;
+      copyWorkspaceArtworkAssets(result);
       scene=result.scene;
       if(result.copies.some(c=>c.type==='artwork')) scene=Core.selectOverlayById(scene,scene.activeOverlayId);
       setLayerSelection(result.copies.map(c=>`${c.type}:${c.id}`));
@@ -4754,6 +4632,11 @@
     const group=(scene.layerGroups||[]).find(g=>g.side===scene.view && g.keys.length===keys.length && g.keys.every(key=>keys.includes(key)));
     duplicateWorkspaceLayers(keys,group?.id);
   });
+
+  function deleteWorkspaceGroup(id) {
+    scene=id?Core.deleteLayerGroup(scene,id):Core.deleteLayers(scene,[...multiSelectKeys]);
+    setLayerSelection([]);markDirty();render();showToast('Đã xoá nhóm và các layer. Ctrl+Z để hoàn tác.');
+  }
 
   function groupSelected() {
     const layers=selectedLayers();

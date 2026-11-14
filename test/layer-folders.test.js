@@ -3,6 +3,32 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import '../app-core.js';
 const C=globalThis.FormCore;
+test('delete folder removes its hidden and locked members and keeps unrelated layers',()=>{
+  let s=C.addIconItem(C.addTextItem(C.createScene(),{content:'In group',locked:true,hidden:true}),{hidden:true});
+  const keys=[`text:${s.textItems[0].id}`,`icon:${s.iconItems[0].id}`,`artwork:${s.overlays[0].id}`];
+  s=C.addTextItem(s,{content:'Outside'});
+  s.layerGroups=[{id:'delete-me',side:'front',keys}];
+  const deleted=C.deleteLayerGroup(s,'delete-me');
+  assert.equal(deleted.textItems.length,1);
+  assert.equal(deleted.textItems[0].content,'Outside');
+  assert.equal(deleted.iconItems.length,0);
+  assert.equal(deleted.overlays.length,0);
+  assert.equal(deleted.layerGroups.length,0);
+  assert.deepEqual(deleted.backOverlays,s.backOverlays);
+  assert.equal(s.textItems.length,2);
+  assert.equal(C.deleteLayerGroup(s,'missing'),s);
+});
+test('Alt-drag starts copies at original positions and retains each selected folder',()=>{
+  let s=C.addIconItem(C.addTextItem(C.createScene(),{content:'A',x:25,y:35}),{x:40,y:35});
+  const keys=[`text:${s.textItems[0].id}`,`icon:${s.iconItems[0].id}`];
+  s.layerGroups=[{id:'g',name:'Info',side:'front',keys}];
+  const result=C.duplicateLayers(s,keys,null,{offset:0,preserveGroups:true});
+  assert.equal(result.scene.textItems[1].x,25);
+  assert.equal(result.scene.iconItems[1].x,40);
+  assert.equal(result.scene.layerGroups.length,2);
+  assert.ok(result.scene.layerGroups[1].keys.every(key=>!keys.includes(key)));
+  assert.equal(result.copies[0].dx,0);
+});
 test('duplicate group remaps member IDs and keeps content, visibility and relative layout',()=>{
   let s=C.addIconItem(C.addTextItem(C.createScene(),{content:'Thêu',x:40,y:30}),{x:20,y:30,hidden:true});
   const keys=[`text:${s.textItems[0].id}`,`icon:${s.iconItems[0].id}`,`artwork:${s.overlays[0].id}`];

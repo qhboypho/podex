@@ -26,6 +26,7 @@
       <button id="searchNext" class="tb-btn" title="Kết quả sau (Enter)">↓</button>
     </div>
     <div class="tb-right">
+      <button id="btnSortOrders" class="tb-btn hidden" title="Gom nhóm các tem có cùng tên sản phẩm và size đứng liền nhau để dễ soạn hàng">🔀 Sắp xếp theo SP & Size</button>
       <button id="btnOpenFile" class="tb-btn">Chọn PDF</button>
       <button id="btnHistory" class="tb-btn" title="Mở danh sách đơn đã lưu">Lịch sử in</button>
       <button id="btnToggleWm" class="tb-btn accent">Watermark</button>
@@ -63,6 +64,10 @@
         <button id="sbClose" class="tb-btn" title="Đóng">×</button>
       </div>
       <label class="wm-switch">
+        <input type="checkbox" id="autoSortEnabled">
+        <span>Tự động gom nhóm Vận chuyển, SP & SKU khi mở file</span>
+      </label>
+      <label class="wm-switch">
         <input type="checkbox" id="wmEnabled">
         <span>Bật watermark</span>
       </label>
@@ -70,11 +75,17 @@
         <input type="checkbox" id="thermalMode">
         <span>Máy in nhiệt - in đậm đen watermark</span>
       </label>
+      <div id="sizeBadgeBox"></div>
+      <div id="qtyBadgeBox"></div>
       <div id="layerList"></div>
       <div class="sb-actions">
         <button id="addText" class="tb-btn">+ Thêm chữ</button>
         <button id="addLogo" class="tb-btn">+ Thêm logo</button>
         <button id="resetAll" class="tb-btn danger">Đặt lại</button>
+      </div>
+      <div class="sb-actions row-io">
+        <button id="btnExportCfg" class="tb-btn" title="Xuất toàn bộ cài đặt ra file JSON để dùng cho trình duyệt / profile khác">📥 Xuất cài đặt</button>
+        <button id="btnImportCfg" class="tb-btn" title="Nhập cài đặt từ file JSON đã xuất">📤 Nhập cài đặt</button>
       </div>
       <p class="sb-hint">Mẹo: kéo trực tiếp điểm tròn trên trang xem trước để đặt vị trí bất kỳ.<br>
       Cấu hình <b>tự động lưu</b> — lần sau bấm in từ sàn, watermark tự áp dụng ngay, không cần chỉnh lại.</p>
@@ -86,6 +97,7 @@
 
   <input type="file" id="fileInput" accept="application/pdf" hidden>
   <input type="file" id="imgInput" accept="image/*" hidden>
+  <input type="file" id="cfgFileInput" accept=".json,application/json" hidden>
   <style id="pageStyle"></style>
 
   <script src="../pdfjs/pdf.min.js"></script>
