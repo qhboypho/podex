@@ -21,7 +21,7 @@ const { pathToFileURL } = require('node:url');
     await page.goto(pathToFileURL(path.resolve(__dirname, '../viewer/viewer.html')).href);
     await page.waitForFunction(() => typeof cfg !== 'undefined' && !!document.querySelector('#compactLayout'));
     const multi = process.argv.includes('--message') ? 'message' : process.argv.includes('--multi');
-    const result = await page.evaluate(async multi => {
+    const result = await page.evaluate(async ({ multi, legacyQty, legacySize }) => {
       const item = (str, x, y, size = 12) => ({ str, width: str.length * size * .5, transform: [size, 0, 0, size, x, 900 - y] });
       const items = [item('TikTok Shop', 40, 30, 22), item('J&T EXPRESS', 300, 30, 20), item('ET', 550, 30, 22),
         item('862756496234', 160, 140, 36), item('Người gửi: Boypho LM', 40, 180), item('Người nhận: Vàng A Toán', 40, 225, 20),
@@ -31,13 +31,21 @@ const { pathToFileURL } = require('node:url');
         item('Product Name', 35, 650), item('SKU', 285, 650), item('Seller SKU', 390, 650), item('Qty', 555, 650),
         item('(Hot) Áo khoác gió thêu Khủng Long 2 lớp bó gấu cho nam nữ', 35, 680), item('Gió 2 lớp khoá thường, M', 285, 680), item('GIKLT', 390, 680), item('1', 555, 680),
         item('Qty Total: 1', 490, 750), item('M', 35, 850, 30)];
+      items.push({ str: '862756496234', width: 50, transform: [0, 7, -7, 0, 12, 600] },
+        { str: '862756496234', width: 50, transform: [0, -7, 7, 0, 600, 800] });
       const sourcePage = {
         getTextContent: async () => ({ items }),
         getViewport: ({ scale }) => ({ width: 630 * scale, height: 900 * scale, scale, transform: [scale, 0, 0, -scale, 0, 900 * scale] }),
         render({ canvasContext: c, viewport: v }) {
           return { promise: Promise.resolve().then(() => {
             c.save(); c.scale(v.scale, v.scale); c.fillStyle = '#fff'; c.fillRect(0, 0, 630, 900); c.fillStyle = '#000';
-            for (const it of items) { c.font = `${it.transform[0]}px Arial`; c.fillText(it.str, it.transform[4], 900 - it.transform[5]); }
+            for (const it of items) {
+              if (!it.transform[0]) {
+                c.save(); c.translate(it.transform[4], 900 - it.transform[5]);
+                c.rotate(it.transform[1] > 0 ? -Math.PI / 2 : Math.PI / 2);
+                c.font = `${Math.abs(it.transform[1])}px Arial`; c.fillText(it.str, 0, 0); c.restore();
+              } else { c.font = `${it.transform[0]}px Arial`; c.fillText(it.str, it.transform[4], 900 - it.transform[5]); }
+            }
             for (let x = 100; x < 540; x += 7) c.fillRect(x, 48, x % 3 + 2, 48);
             for (let x = 450; x < 550; x += 9) for (let y = 360; y < 460; y += 9) if ((x + y) % 4) c.fillRect(x, y, 7, 7);
             c.restore();
@@ -45,6 +53,15 @@ const { pathToFileURL } = require('node:url');
         }
       };
       cfg = Object.assign(defaultCfg(), { autoSort: false, thermal: true, compactLayout: true, layers: [{ ...newTextLayer(), text: 'Hiếu Quỳnh\nXin đừng dán đè lên tên', x: 50, y: 45, fontSize: 23, rotation: 0, color: '#ff0000' }] });
+      const qtyDraws = [];
+      const originalQtyDraw = drawQtyBadgeSync;
+      drawQtyBadgeSync = (...args) => { qtyDraws.push(args[1]); return originalQtyDraw(...args); };
+      cfg.qtyBadge.enabled = legacyQty;
+      const sizeDraws = [];
+      const originalSizeDraw = drawSizeBadgeSync;
+      drawSizeBadgeSync = (...args) => { sizeDraws.push(args[1]); return originalSizeDraw(...args); };
+      if (legacySize) Object.assign(cfg.sizeBadge, { enabled: true, x: 10, y: 93, fontSize: 30, bold: true });
+      const savedSize = JSON.stringify(cfg.sizeBadge);
       const savedLayers = JSON.stringify(cfg.layers);
       const continuationItems = [
         item('Product Name', 35, 650), item('SKU', 285, 650), item('Seller SKU', 390, 650), item('Qty', 555, 650),
@@ -58,11 +75,14 @@ const { pathToFileURL } = require('node:url');
       pdfDoc = { numPages: multi ? 2 : 1, getPage: async i => i === 2 ? continuation : sourcePage }; docName = 'layout-fixture.pdf';
       await renderAllPages();
       if (!pages[0].compactPlan) throw Error('Fixture was not recognized as compact');
+      if (pages[0].compactPlan.sender !== 'Boypho LM' || pages[0].compactPlan.sideBands.length !== 2) throw Error('Sender name/edge strips not detected');
       const productRows = pages[0].compactPlan.products;
       if (multi === true && (pages.length !== 1 || productRows.length !== 2 || productRows[1].size !== 'XL' || productRows[1].qty !== 2)) throw Error('Continuation product not merged correctly');
       if (multi === 'message' && (pages.length !== 1 || productRows.length !== 1 || !pages[0].compactPlan.messageRows.join(' ').includes('Giao thứ 5 ngày 19/11'))) throw Error('Customer message page not merged correctly');
       await preparePrintRoot(true, null, [pages[0]]);
       const printCount = document.querySelectorAll('.print-page').length;
+      if (legacySize && sizeDraws.filter(s => s === 'M').length < 2) throw Error('Automatic size badge missing from compact preview/print');
+      if (legacyQty && multi === true && !qtyDraws.includes(3)) throw Error('Legacy total-quantity badge missing from compact preview/print');
       if (document.querySelector('.print-page img').src !== composePageCanvas(pages[0]).toDataURL('image/jpeg', .90)) throw Error('Print differs from preview composition');
       document.querySelector('#printRoot').remove();
       const footer = pages[0].compactPlan.footerY / pages[0].base.height;
@@ -71,14 +91,32 @@ const { pathToFileURL } = require('node:url');
       const original = !pages[0].compactPlan;
       if (multi && pages.length !== 2) throw Error('Original mode lost continuation page');
       cfg.compactLayout = true; await renderAllPages();
+      if (savedSize !== JSON.stringify(cfg.sizeBadge)) throw Error('Size badge settings changed while switching layouts');
       return { footer, copies, printCount, original, products: productRows.length, configPreserved: savedLayers === JSON.stringify(cfg.layers) };
-    }, multi);
+    }, { multi, legacyQty: process.argv.includes('--legacy-qty'), legacySize: process.argv.includes('--legacy-size') });
     assert(result.footer < (multi ? .84 : .73)); assert.equal(result.copies, 1); assert.equal(result.printCount, 1);
     assert(result.original); assert(result.configPreserved);
+    if (process.argv.includes('--legacy-qty')) {
+      await page.click('#btnToggleWm');
+      await page.fill('#qtyBadgeFontSize', '44');
+      await page.locator('#qtyBadgeFontSize').dispatchEvent('change');
+      await page.fill('#qtyBadgeX', '75'); await page.locator('#qtyBadgeX').dispatchEvent('change');
+      await page.fill('#qtyBadgeY', '60'); await page.locator('#qtyBadgeY').dispatchEvent('change');
+      const settings = await page.evaluate(() => ({ fontSize: cfg.qtyBadge.fontSize, x: cfg.qtyBadge.x, y: cfg.qtyBadge.y }));
+      assert.deepEqual(settings, { fontSize: 44, x: 75, y: 60 });
+      await page.click('#sbClose');
+    }
+    if (await page.locator('#sidebar').evaluate(el => el.classList.contains('hidden'))) await page.click('#btnToggleWm');
+    const newSettings = await page.evaluate(() => ({ text: cfg.footerMessageText, font: cfg.footerMessageFontSize, side: cfg.sideShopFontSize, layers: JSON.stringify(cfg.layers) }));
     await page.uncheck('#compactLayout');
     await page.waitForFunction(() => !document.querySelector('#compactLayout').disabled && !pages[0].compactPlan);
+    assert(await page.locator('#footerMessageFontSize').isDisabled());
+    if (multi) assert.equal(await page.evaluate(() => pages.length), 2);
     await page.check('#compactLayout');
     await page.waitForFunction(() => !document.querySelector('#compactLayout').disabled && !!pages[0].compactPlan);
+    assert(!(await page.locator('#footerMessageFontSize').isDisabled()));
+    assert.deepEqual(await page.evaluate(() => ({ text: cfg.footerMessageText, font: cfg.footerMessageFontSize, side: cfg.sideShopFontSize, layers: JSON.stringify(cfg.layers) })), newSettings);
+    await page.click('#sbClose');
     await page.locator('.page').screenshot({ path: path.join(output, 'compact-preview.png') });
     const downloaded = page.waitForEvent('download');
     await page.click('#btnDownload');

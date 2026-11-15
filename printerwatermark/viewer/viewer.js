@@ -67,6 +67,10 @@ function defaultCfg() {
     zoom: 'fit',
     thermal: false,
     compactLayout: true,
+    sideShopEnabled: true,
+    sideShopFontSize: 18,
+    sideShopFontVersion: 2,
+    sideShopBold: true,
     autoSort: true,
     autoSortMigrated: true,
     sizeBadge: {
@@ -974,6 +978,12 @@ async function loadCfg() {
     const o = await chrome.storage.local.get({ wmConfig: null });
     if (o.wmConfig && typeof o.wmConfig === 'object') {
       cfg = Object.assign(defaultCfg(), o.wmConfig);
+      // Cập nhật một lần cỡ mặc định cũ theo yêu cầu tăng chữ tên shop.
+      if (!o.wmConfig.sideShopFontVersion && o.wmConfig.sideShopFontSize === 12) {
+        cfg.sideShopFontSize = 18;
+        cfg.sideShopFontVersion = 2;
+        saveCfg();
+      }
       // Mặc định tự động gom nhóm SP & SKU khi mở file cho tất cả người dùng
       if (!o.wmConfig.autoSortMigrated) {
         cfg.autoSort = true;
@@ -1065,9 +1075,18 @@ function importConfigFile(file) {
       }
       merged.layers = Array.isArray(rawCfg.layers) ? rawCfg.layers : [];
 
+      const layoutChanged = cfg.compactLayout !== merged.compactLayout;
+      if (layoutChanged) {
+        ++progressiveRenderId;
+        await Promise.allSettled(pages.map(p => p.renderPromise).filter(Boolean));
+        searchIndex = null; searchHits = [];
+        const printRoot = $('#printRoot');
+        if (printRoot) printRoot.remove();
+      }
       cfg = merged;
       await chrome.storage.local.set({ wmConfig: cfg });
       renderSidebar();
+      if (layoutChanged && pdfDoc) await renderAllPages();
       drawOverlays();
       buildHandles();
       toast('Đã nhập cài đặt thành công (' + cfg.layers.length + ' watermark)!');
@@ -1495,6 +1514,7 @@ async function prepareCompactOrders() {
     p.orderId = order ? order[1] : '';
     p.customerMessage = PWCompactLayout.customerMessage(tc.items);
     p.compactProducts = rows;
+    if (rows.length) p.qty = rows.reduce((sum, row) => sum + row.qty, 0);
     if (rows.length) { p.sizeText = rows[0].size; p.productName = rows[0].product; }
     const viewport = page.getViewport({ scale: p.scale });
     const ownPlan = PWCompactLayout.plan(tc.items, viewport, table, { ...p, productRows: rows });
@@ -1508,6 +1528,7 @@ async function prepareCompactOrders() {
     if (!ownPlan && mergedPlan && previous && p.orderId && p.orderId === previous.orderId && (rows.length || p.customerMessage) &&
       !/người\s*nhận|recipient/i.test(text) && previous.compactProducts.length + rows.length <= 2) {
       previous.compactProducts.push(...rows);
+      previous.qty = previous.compactProducts.reduce((sum, row) => sum + row.qty, 0);
       previous.customerMessage = combinedMessage;
       mergedPageTargets.set(p.originalIndex, previous.originalIndex);
       p.el.remove();
@@ -1534,7 +1555,7 @@ function updateCompactStatus() {
 }
 
 function drawPageWatermark(ctx, layer, p, image) {
-  if (!p.compactPlan) return drawLayerSync(ctx, layer, p.ptW, p.ptH, p.scale, image);
+  if (!cfg.compactLayout || !p.compactPlan) return drawLayerSync(ctx, layer, p.ptW, p.ptH, p.scale, image);
   const top = p.compactPlan.footerY;
   const height = p.base.height - top;
   ctx.save();
@@ -1576,6 +1597,7 @@ function fitFooterMessage(ctx, options) {
 }
 
 function drawFooterShopName(ctx, p) {
+  if (cfg.compactLayout === false) return;
   // Tên shop mặc định độc lập với công tắc của các layer watermark tuỳ chỉnh.
   if (cfg.footerNameEnabled === false && cfg.footerMessageEnabled === false) return;
   const W = p.base.width, H = p.base.height;
@@ -1612,22 +1634,31 @@ function drawOverlayForPage(p) {
   if (!p || !p.ovl) return;
   const ctx = p.ovl.getContext('2d');
   ctx.clearRect(0, 0, p.ovl.width, p.ovl.height);
+  drawSideShopNames(ctx, p);
   if (cfg.enabled) {
     for (const layer of cfg.layers) {
       const ent = layer.type === 'image' ? getCachedImage(layer.dataUrl) : null;
       drawPageWatermark(ctx, layer, p, ent);
     }
   }
-  if (!p.compactPlan && cfg.sizeBadge && cfg.sizeBadge.enabled) {
+  if (cfg.sizeBadge && cfg.sizeBadge.enabled) {
     drawSizeBadgeSync(ctx, p.sizeText, p.ptW, p.ptH, p.scale, true);
   }
-  if (!p.compactPlan && cfg.qtyBadge && cfg.qtyBadge.enabled) {
+  if (cfg.qtyBadge && cfg.qtyBadge.enabled) {
     const isSample = !!(cfg.qtyBadge.samplePreview && p.originalIndex === 1 && editing);
     if (p.qty > 1 || isSample) {
       drawQtyBadgeSync(ctx, p.qty, p.ptW, p.ptH, p.scale, true, isSample);
     }
   }
   drawFooterShopName(ctx, p);
+}
+
+function drawSideShopNames(ctx, p) {
+  if (!cfg.compactLayout || !p.compactPlan) return;
+  PWCompactLayout.drawSideNames(ctx, p.compactPlan, {
+    enabled: cfg.sideShopEnabled !== false, fontSize: clamp(Number(cfg.sideShopFontSize) || 18, 6, 32),
+    bold: cfg.sideShopBold !== false, scale: p.scale
+  });
 }
 
 // Nút copy chỉ nằm trong DOM xem trước, không ghép vào canvas in/tải PDF.
@@ -2339,7 +2370,7 @@ function buildHandles() {
       h.title = layer.type === 'text' ? (layer.text || 'Chữ') : 'Logo';
       p.el.append(h);
     }
-    if (!p.compactPlan && cfg.sizeBadge && cfg.sizeBadge.enabled) {
+    if (cfg.sizeBadge && cfg.sizeBadge.enabled) {
       const h = document.createElement('div');
       h.className = 'wm-handle size-handle';
       h.dataset.type = 'sizeBadge';
@@ -2348,7 +2379,7 @@ function buildHandles() {
       h.title = 'Size: ' + (p.sizeText || 'Chưa thấy size');
       p.el.append(h);
     }
-    if (!p.compactPlan && cfg.qtyBadge && cfg.qtyBadge.enabled) {
+    if (cfg.qtyBadge && cfg.qtyBadge.enabled) {
       const isSample = !!(cfg.qtyBadge.samplePreview && p.originalIndex === 1 && editing);
       if (p.qty > 1 || isSample) {
         const h = document.createElement('div');
@@ -2626,9 +2657,14 @@ function renderQtyBadgeCard() {
   const headTitle = document.createElement('span');
   headTitle.style.fontWeight = '600';
   headTitle.style.fontSize = '12.5px';
-  headTitle.textContent = 'Hiện Số lượng (Đơn > 1)';
+  headTitle.textContent = 'Số lượng lớn (2, 3…)';
   head.append(badge, headTitle);
   card.append(head);
+
+  const positionHint = document.createElement('p');
+  positionHint.className = 'sb-hint';
+  positionHint.textContent = 'Chỉnh con số lớn đặt riêng trên phiếu. X/Y tính theo toàn bộ phiếu; cũng có thể kéo điểm số lượng trên bản xem trước.';
+  card.append(positionHint);
 
   const switchRow = document.createElement('label');
   switchRow.className = 'wm-switch';
@@ -2668,12 +2704,14 @@ function renderQtyBadgeCard() {
   // Cỡ chữ & Đậm
   const rowFs = document.createElement('div');
   rowFs.className = 'row';
-  const fsFld = sliderFld('Cỡ chữ', 10, 120, qb.fontSize || 28, 'px', v => {
+  const fsFld = sliderFld('Cỡ số lớn', 10, 120, qb.fontSize || 28, 'px', v => {
     qb.fontSize = v;
     saveCfg();
     scheduleRedraw();
   });
   rowFs.append(fsFld);
+  const fontInput = fsFld.querySelector('input[type="number"]');
+  if (fontInput) { fontInput.id = 'qtyBadgeFontSize'; fontInput.setAttribute('aria-label', 'Cỡ chữ số lượng lớn'); }
 
   const lblBold = document.createElement('label');
   const cbBold = document.createElement('input');
@@ -2750,6 +2788,8 @@ function renderQtyBadgeCard() {
   lx.append(document.createTextNode('X % '));
   const inX = num(qb.x, 0, 100, 0.5);
   inX.className = 'f-qb-x';
+  inX.id = 'qtyBadgeX';
+  inX.setAttribute('aria-label', 'Vị trí X số lượng lớn (%)');
   inX.addEventListener('change', () => {
     qb.x = clampPct(+inX.value);
     buildHandles();
@@ -2762,6 +2802,8 @@ function renderQtyBadgeCard() {
   ly.append(document.createTextNode('Y % '));
   const inY = num(qb.y, 0, 100, 0.5);
   inY.className = 'f-qb-y';
+  inY.id = 'qtyBadgeY';
+  inY.setAttribute('aria-label', 'Vị trí Y số lượng lớn (%)');
   inY.addEventListener('change', () => {
     qb.y = clampPct(+inY.value);
     buildHandles();
@@ -2831,6 +2873,11 @@ function renderQtyBadgeCard() {
 }
 
 function renderSidebar() {
+  $('#compactLayout').checked = cfg.compactLayout !== false;
+  $('#newLayoutOptions').disabled = cfg.compactLayout === false;
+  $('#sideShopEnabled').checked = cfg.sideShopEnabled !== false;
+  $('#sideShopFontSize').value = cfg.sideShopFontSize || 18;
+  $('#sideShopBold').checked = cfg.sideShopBold !== false;
   $('#footerMessageAlign').value = cfg.footerMessageAlign || 'center';
   $('#footerMessageX').value = cfg.footerMessageX === undefined ? 50 : cfg.footerMessageX;
   $('#footerMessageY').value = cfg.footerMessageY === undefined ? 100 : cfg.footerMessageY;
@@ -3271,16 +3318,17 @@ function composePageCanvas(p) {
   c.fillStyle = '#ffffff';
   c.fillRect(0, 0, tmp.width, tmp.height);
   c.drawImage(p.base, 0, 0);
+  drawSideShopNames(c, p);
   if (cfg.enabled) {
     for (const layer of cfg.layers) {
       const ent = layer.type === 'image' ? getCachedImage(layer.dataUrl) : null;
       drawPageWatermark(c, layer, p, ent);
     }
   }
-  if (!p.compactPlan && cfg.sizeBadge && cfg.sizeBadge.enabled) {
+  if (cfg.sizeBadge && cfg.sizeBadge.enabled) {
     drawSizeBadgeSync(c, p.sizeText, p.ptW, p.ptH, p.scale, false);
   }
-  if (!p.compactPlan && cfg.qtyBadge && cfg.qtyBadge.enabled) {
+  if (cfg.qtyBadge && cfg.qtyBadge.enabled) {
     drawQtyBadgeSync(c, p.qty, p.ptW, p.ptH, p.scale, false);
   }
   drawFooterShopName(c, p);
@@ -3408,6 +3456,9 @@ async function downloadPdf() {
 // ---------- events ----------
 function wireEvents() {
   for (const [id, event, read] of [
+    ['sideShopEnabled', 'change', el => el.checked],
+    ['sideShopFontSize', 'input', el => clamp(Number(el.value) || 18, 6, 32)],
+    ['sideShopBold', 'change', el => el.checked],
     ['footerMessageAlign', 'change', el => el.value],
     ['footerMessageX', 'input', el => clamp(Number(el.value) || 0, 0, 100)],
     ['footerMessageY', 'input', el => clamp(Number(el.value) || 0, 0, 100)],
@@ -3435,8 +3486,11 @@ function wireEvents() {
       ++progressiveRenderId;
       await Promise.allSettled(pages.map(p => p.renderPromise).filter(Boolean));
       cfg.compactLayout = compactToggle.checked;
+      $('#newLayoutOptions').disabled = !cfg.compactLayout;
       saveCfg();
       searchIndex = null; searchHits = [];
+      const printRoot = $('#printRoot');
+      if (printRoot) printRoot.remove();
       if (pdfDoc) await renderAllPages();
     } catch (e) { toast('Không đổi được bố cục: ' + (e && e.message || e)); }
     finally { compactToggle.disabled = false; setBusy(null); }

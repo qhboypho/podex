@@ -2,6 +2,16 @@
 
 // Bố cục chỉ dùng để hiển thị/xuất; PDF gốc trong lịch sử không thay đổi.
 const PWCompactLayout = (() => {
+  function senderName(items) {
+    const label = items.find(it => /người\s*gửi|sender/i.test(it.str || ''));
+    if (!label || !label.transform) return '';
+    const tolerance = Math.max(2, Math.abs(label.transform[3]) * .45);
+    const line = items.filter(it => it.transform && Math.abs(it.transform[5] - label.transform[5]) <= tolerance)
+      .sort((a, b) => a.transform[4] - b.transform[4]).map(it => it.str || '').join(' ');
+    const match = line.match(/(?:người\s*gửi|sender)\s*[:：]?\s*(.+)/i);
+    return match ? match[1].replace(/\s+/g, ' ').trim() : '';
+  }
+
   function customerMessage(items) {
     const rows = [];
     for (const it of items.filter(it => it.str && it.transform)) {
@@ -76,7 +86,8 @@ const PWCompactLayout = (() => {
     if (!/tiktok/.test(signature) && !(/productname/.test(signature) && /sellersku/.test(signature) && /orderid/.test(signature))) return null;
     const boxes = items.filter(it => it.str).map(it => {
       const t = pdfjsLib.Util.transform(viewport.transform, it.transform);
-      return { text: it.str, x: t[4], y: t[5], h: Math.hypot(t[2], t[3]), vertical: Math.abs(t[1]) > Math.abs(t[0]) };
+      return { text: it.str, x: t[4], y: t[5], h: Math.hypot(t[2], t[3]),
+        left: Math.min(t[4], t[4] + t[2]), right: Math.max(t[4], t[4] + t[2]), vertical: Math.abs(t[1]) > Math.abs(t[0]) };
     });
     const rows = [];
     for (const box of boxes.filter(b => !b.vertical)) {
@@ -104,7 +115,7 @@ const PWCompactLayout = (() => {
     // Hai lát giữ nguyên barcode/QR gốc; QR chỉ thu đồng tỷ lệ, không bóp méo.
     const scale = .94, margin = W * .03, headerScaleY = scale * .72;
     const shipBottom = margin + headerEnd * headerScaleY + (shipEnd - headerEnd) * scale;
-    const rowHeight = H * (products.length > 1 ? .09 : .10);
+    const rowHeight = H * (products.length > 1 ? .072 : .10);
     const message = info.customerMessage === undefined ? customerMessage(items) : info.customerMessage;
     const messageRows = messageLines(message);
     const footerY = shipBottom + H * .075 + rowHeight * products.length + messageRows.length * H * .024;
@@ -117,7 +128,17 @@ const PWCompactLayout = (() => {
       .replace(new RegExp('[,;\\s-]+' + escapedSize + '\\s*$', 'i'), '').trim();
     const routing = boxes.filter(b => !b.vertical && b.x > W * .6 && b.y > headerEnd && b.y < shipEnd &&
       /^[A-Z0-9]{3,12}$/.test(b.text.trim()) && b.h > H * .025).sort((a, b) => a.y - b.y).slice(0, 3);
+    const edgeCodes = boxes.filter(b => b.vertical && /^(?:\d{10,25}|VNGH\w{6,25}|SPX\w{6,25})$/i.test(b.text.trim()));
+    const sideBands = [];
+    for (const side of ['left', 'right']) {
+      const codes = edgeCodes.filter(b => side === 'left' ? b.right < W * .09 : b.left > W * .9);
+      if (!codes.length) continue;
+      const x1 = side === 'left' ? 0 : margin + Math.min(...codes.map(b => b.left)) * scale - 1;
+      const x2 = side === 'left' ? margin + Math.max(...codes.map(b => b.right)) * scale + 1 : W;
+      sideBands.push({ x1, x2, top: margin + H * .055 * headerScaleY, bottom: shipBottom });
+    }
     return { W, H, scale, margin, headerScaleY, headerEnd, shipEnd, shipBottom, footerY,
+      sender: senderName(items), sideBands,
       product: table.productName, variant, size, qty: Number(table.qtyText), routing, products, rowHeight, messageRows,
       order: order ? order[1] : '', weight: weight ? weight[0] : '' };
   }
@@ -127,10 +148,31 @@ const PWCompactLayout = (() => {
       y: layout.margin + Math.min(y, layout.headerEnd) * layout.headerScaleY + Math.max(0, y - layout.headerEnd) * layout.scale };
   }
 
-  function twoLines(ctx, text, width) {
+  function drawSideNames(ctx, layout, options) {
+    if (!layout || !layout.sender || options.enabled === false) return;
+    for (const band of layout.sideBands || []) {
+      const width = band.x2 - band.x1, height = band.bottom - band.top;
+      ctx.save();
+      ctx.beginPath(); ctx.rect(band.x1, band.top, width, height); ctx.clip();
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(band.x1, band.top, width, height);
+      let size = Math.min(options.fontSize * options.scale, width * .94);
+      do {
+        ctx.font = `${options.bold !== false ? 'bold ' : ''}${size}px Arial`;
+        if (ctx.measureText(layout.sender).width <= height * .9) break;
+        size *= .95;
+      } while (size > 1);
+      ctx.translate((band.x1 + band.x2) / 2, (band.top + band.bottom) / 2);
+      ctx.rotate(-Math.PI / 2);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#000000';
+      ctx.fillText(layout.sender, 0, 0);
+      ctx.restore();
+    }
+  }
+
+  function twoLines(ctx, text, width, maxLines = 2) {
     const chars = Array.from(String(text).replace(/\s+/g, ' ').trim());
     const lines = [];
-    for (let row = 0; row < 2 && chars.length; row++) {
+    for (let row = 0; row < maxLines && chars.length; row++) {
       let line = '';
       while (chars.length && ctx.measureText(line + chars[0]).width <= width) line += chars.shift();
       if (!line && chars.length) line = chars.shift();
@@ -141,7 +183,7 @@ const PWCompactLayout = (() => {
         line = line.slice(0, space);
       }
       while (chars[0] === ' ') chars.shift();
-      if (row === 1 && chars.length) {
+      if (row === maxLines - 1 && chars.length) {
         while (line && ctx.measureText(line + '…').width > width) line = line.slice(0, -1);
         line += '…';
       }
@@ -158,41 +200,29 @@ const PWCompactLayout = (() => {
       m, m + l.headerEnd * l.headerScaleY, W * l.scale, (l.shipEnd - l.headerEnd) * l.scale);
     l.qrPreview = enlargeShippingQr(ctx, source, l);
     const top = y + H * .012, head = H * .028, row = l.rowHeight, bottom = top + head + row * l.products.length;
-    const x1 = W * .48, x2 = W * .85, right = W - m;
+    const x1 = W * .58, x2 = W * .85, right = W - m;
     ctx.strokeStyle = '#000000'; ctx.lineWidth = Math.max(1, W / 600);
     ctx.beginPath();
     for (const yy of [top, ...l.products.map((_, i) => top + head + row * i), bottom, l.footerY]) { ctx.moveTo(m, yy); ctx.lineTo(right, yy); }
-    for (const xx of [m, x1, x2, right]) { ctx.moveTo(xx, top); ctx.lineTo(xx, bottom); }
     ctx.stroke(); ctx.fillStyle = '#000000'; ctx.textBaseline = 'middle';
     ctx.font = `bold ${W * .026}px Arial`; ctx.textAlign = 'left';
-    ctx.fillText('Sản phẩm', m + W * .012, top + head / 2);
+    ctx.fillText('Product Name', m + W * .012, top + head / 2);
     ctx.textAlign = 'center';
-    ctx.fillText('Phân loại / SKU', (x1 + x2) / 2, top + head / 2);
-    ctx.fillText('SL', (x2 + right) / 2, top + head / 2);
-    function large(text, left, right, centerY, maxSize = W * .105) {
-      let size = maxSize;
-      do { ctx.font = `bold ${size}px Arial`; if (ctx.measureText(text).width <= right - left - W * .02) break; size--; } while (size > W * .025);
-      ctx.textAlign = 'center'; ctx.fillText(text, (left + right) / 2, centerY);
-    }
+    ctx.fillText('SKU', (x1 + x2) / 2, top + head / 2);
+    ctx.fillText('Qty', (x2 + right) / 2, top + head / 2);
     for (const [index, product] of l.products.entries()) {
-      const rowTop = top + head + index * row, rowBottom = rowTop + row;
-      const multi = l.products.length > 1;
-      ctx.font = `${W * (multi ? .024 : .026)}px Arial`; ctx.textAlign = 'left';
+      const rowTop = top + head + index * row;
+      const textSize = W * (l.products.length > 1 ? .024 : .026);
+      ctx.font = `bold ${textSize}px Arial`; ctx.textAlign = 'left';
       const lines = twoLines(ctx, product.product, x1 - m - W * .024);
-      lines.forEach((line, i) => ctx.fillText(line, m + W * .012, rowTop + row / 2 + (i - (lines.length - 1) / 2) * W * .032));
-      ctx.font = `bold ${W * (multi ? .025 : .028)}px Arial`; ctx.textAlign = 'left';
-      const variantLines = twoLines(ctx, product.variant || '', x2 - x1 - W * .024);
-      variantLines.forEach((line, i) => ctx.fillText(line, x1 + W * .012, rowTop + W * .022 + i * W * .029));
-      const sizeY = rowBottom - W * (multi ? .029 : .038);
-      ctx.font = `${W * .022}px Arial`; ctx.textAlign = 'left'; ctx.fillText('Size:', x1 + W * .012, sizeY);
-      large(product.size, x1 + W * .065, x2, sizeY, W * (multi ? .05 : .067));
-      if (product.qty > 1) {
-        large(String(product.qty), x2, right, rowTop + row / 2, W * (multi ? .08 : .105));
-      } else {
-        ctx.font = `${W * .036}px Arial`;
-        ctx.textAlign = 'center';
-        ctx.fillText(String(product.qty), (x2 + right) / 2, rowTop + row / 2);
-      }
+      lines.forEach((line, i) => ctx.fillText(line, m + W * .012, rowTop + row / 2 + (i - (lines.length - 1) / 2) * textSize * 1.2));
+      ctx.font = `bold ${textSize}px Arial`;
+      const sku = [product.variant, product.size === '—' ? '' : product.size].filter(Boolean).join(', ');
+      const skuLines = twoLines(ctx, sku, x2 - x1 - W * .024, 3);
+      skuLines.forEach((line, i) => ctx.fillText(line, x1 + W * .012, rowTop + row / 2 + (i - (skuLines.length - 1) / 2) * textSize * 1.2));
+      ctx.font = `${textSize}px Arial`;
+      ctx.textAlign = 'center';
+      ctx.fillText(String(product.qty), (x2 + right) / 2, rowTop + row / 2);
     }
     ctx.font = `${W * .022}px Arial`; ctx.textAlign = 'left';
     const metadataY = bottom + H * .0175;
@@ -243,5 +273,5 @@ const PWCompactLayout = (() => {
     ctx.restore();
     return { gain: qrSize / (side * l.scale), side: qrSize };
   }
-  return { plan, draw, mapPoint, twoLines, productRows, describeRow, customerMessage, messageLines };
+  return { plan, draw, mapPoint, twoLines, productRows, describeRow, customerMessage, messageLines, senderName, drawSideNames };
 })();

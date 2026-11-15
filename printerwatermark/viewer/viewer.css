@@ -511,6 +511,10 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .footer-message-settings input[type="number"] { width: 60px; margin: 4px 10px 4px 4px; }
 .footer-message-settings select { margin: 8px; padding: 4px; }
 .footer-position-fields { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.layout-master-switch { font-weight: 700; }
+#newLayoutOptions { min-width: 0; border: 1px solid #d0d5dd; border-radius: 8px; margin: 12px 0; padding: 10px; }
+#newLayoutOptions legend { font-size: 12px; font-weight: 600; }
+#newLayoutOptions:disabled { opacity: .5; }
 
 #printRoot { display: none; }
 

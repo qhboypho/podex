@@ -69,7 +69,7 @@ test('product truncation stays inside two measured lines', () => {
   assert.equal(lines.length, 2); assert(lines[1].endsWith('…'));
   assert(lines.every(s => measure.measureText(s).width <= 200));
 });
-test('quantity 1 is small regular text; quantities 2 and above are large bold text', () => {
+test('table quantities retain regular equal font sizes; highlighting belongs to separate badge', () => {
   const fonts = [];
   for (const qty of [1, 2, 10]) {
     const canvas = {
@@ -81,6 +81,21 @@ test('quantity 1 is small regular text; quantities 2 and above are large bold te
     ctx.layout.draw(canvas, {}, p);
   }
   assert(!fonts[0].startsWith('bold'));
-  assert(fonts[1].startsWith('bold')); assert(fonts[2].startsWith('bold'));
-  assert(parseFloat(fonts[1].replace('bold ', '')) > parseFloat(fonts[0]) * 2);
+  assert(!fonts[1].startsWith('bold')); assert(!fonts[2].startsWith('bold'));
+  assert.equal(fonts[0], fonts[1]); assert.equal(fonts[1], fonts[2]);
+});
+test('TikTok-style table keeps bold two-line product name and SKU/size, without seller code or parenthesized weight', () => {
+  const painted = [];
+  const canvas = { font: '', fillRect() {}, drawImage() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {},
+    measureText(text) { return { width: Array.from(text).length * parseFloat(this.font.replace('bold ', '')) * .5 }; },
+    fillText(text) { painted.push({ text, font: this.font }); } };
+  const p = ctx.layout.plan(items, { width: 630, height: 900, transform: [] },
+    { ...table, skuText: 'Gió 2 Lớp - khoá thường, M (45kg- 55kg)', sellerSkuText: 'GIKLT' }, { sizeText: 'M' });
+  ctx.layout.draw(canvas, {}, p);
+  assert(painted.some(t => t.text === 'Product Name'));
+  assert(painted.some(t => t.text === 'SKU'));
+  assert(painted.some(t => t.text === 'Qty'));
+  assert(!painted.some(t => /Seller SKU|GIKLT|45kg|55kg|Size:/.test(t.text)));
+  const nameLines = painted.filter(t => t.text.startsWith('Áo khoác') || t.text.includes('nam nữ'));
+  assert(nameLines.length > 0); assert(nameLines.every(t => t.font.startsWith('bold')));
 });

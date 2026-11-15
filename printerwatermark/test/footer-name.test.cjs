@@ -19,4 +19,8 @@ test('default shop name remains visible with existing watermark layers disabled'
   context.cfg.footerNameEnabled = false;
   context.drawFooterShopName(canvas, p);
   assert.equal(calls.length, 1, 'Explicitly disabling shop name should hide it');
+  context.cfg.footerNameEnabled = true;
+  context.cfg.compactLayout = false;
+  context.drawFooterShopName(canvas, p);
+  assert.equal(calls.length, 1, 'Old layout must not add the new default footer name');
 });
