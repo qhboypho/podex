@@ -374,12 +374,51 @@ function renderQtyBadgeCard() {
   container.append(card);
 }
 
+function renderSideShopSettings() {
+  const container = $('#sideShopSettings');
+  container.textContent = '';
+  for (const [side, title] of [['left', 'Mép trái'], ['right', 'Mép phải']]) {
+    const key = side === 'left' ? 'sideShopLeft' : 'sideShopRight';
+    const settings = getSideShopSettings(side);
+    const box = document.createElement('fieldset');
+    box.className = 'footer-message-settings';
+    const legend = document.createElement('legend'); legend.textContent = title; box.append(legend);
+    const update = (field, value) => {
+      cfg[key] = Object.assign({}, getSideShopSettings(side), { [field]: value });
+      saveCfg(); scheduleRedraw();
+    };
+    const field = (caption, control, name, event, read) => {
+      const label = document.createElement('label');
+      control.id = key + name;
+      label.htmlFor = control.id; label.textContent = caption;
+      box.append(label, control);
+      control.addEventListener(event, () => update(name[0].toLowerCase() + name.slice(1), read(control)));
+    };
+    const enabled = document.createElement('input'); enabled.type = 'checkbox'; enabled.checked = settings.enabled;
+    field('Bật chữ ' + title.toLowerCase(), enabled, 'Enabled', 'change', el => el.checked);
+    const text = document.createElement('input'); text.type = 'text'; text.value = settings.text || '';
+    text.placeholder = 'Để trống: tự lấy tên Người gửi'; text.className = 'side-shop-text';
+    field('Nội dung', text, 'Text', 'input', el => el.value);
+    const size = num(settings.fontSize, 6, 32, 1);
+    field('Cỡ chữ', size, 'FontSize', 'input', el => clamp(Number(el.value) || 18, 6, 32));
+    const bold = document.createElement('input'); bold.type = 'checkbox'; bold.checked = settings.bold;
+    field('In đậm', bold, 'Bold', 'change', el => el.checked);
+    const direction = document.createElement('select');
+    for (const [value, caption] of [['top-down', 'Trên xuống dưới'], ['bottom-up', 'Dưới lên trên']]) {
+      const option = document.createElement('option'); option.value = value; option.textContent = caption; direction.append(option);
+    }
+    direction.value = settings.direction;
+    field('Chiều đọc', direction, 'Direction', 'change', el => el.value);
+    const reset = document.createElement('button'); reset.type = 'button'; reset.className = 'tb-btn'; reset.textContent = 'Dùng mặc định';
+    reset.addEventListener('click', () => { cfg[key] = null; saveCfg(); renderSideShopSettings(); scheduleRedraw(); });
+    box.append(reset); container.append(box);
+  }
+}
+
 function renderSidebar() {
   $('#compactLayout').checked = cfg.compactLayout !== false;
   $('#newLayoutOptions').disabled = cfg.compactLayout === false;
-  $('#sideShopEnabled').checked = cfg.sideShopEnabled !== false;
-  $('#sideShopFontSize').value = cfg.sideShopFontSize || 18;
-  $('#sideShopBold').checked = cfg.sideShopBold !== false;
+  renderSideShopSettings();
   $('#footerMessageAlign').value = cfg.footerMessageAlign || 'center';
   $('#footerMessageX').value = cfg.footerMessageX === undefined ? 50 : cfg.footerMessageX;
   $('#footerMessageY').value = cfg.footerMessageY === undefined ? 100 : cfg.footerMessageY;

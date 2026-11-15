@@ -515,6 +515,9 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 #newLayoutOptions { min-width: 0; border: 1px solid #d0d5dd; border-radius: 8px; margin: 12px 0; padding: 10px; }
 #newLayoutOptions legend { font-size: 12px; font-weight: 600; }
 #newLayoutOptions:disabled { opacity: .5; }
+#sideShopSettings fieldset { border: 1px solid #d0d5dd; border-radius: 6px; padding: 8px; }
+#sideShopSettings label { display: inline-block; margin: 5px 6px 5px 0; }
+#sideShopSettings .side-shop-text { display: block; width: 100%; padding: 6px; margin: 3px 0; font: inherit; }
 
 #printRoot { display: none; }
 

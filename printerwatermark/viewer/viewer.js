@@ -71,6 +71,8 @@ function defaultCfg() {
     sideShopFontSize: 18,
     sideShopFontVersion: 2,
     sideShopBold: true,
+    sideShopLeft: null,
+    sideShopRight: null,
     autoSort: true,
     autoSortMigrated: true,
     sizeBadge: {
@@ -931,11 +933,18 @@ function drawOverlayForPage(p) {
   drawFooterShopName(ctx, p);
 }
 
+function getSideShopSettings(side) {
+  return Object.assign({
+    enabled: cfg.sideShopEnabled !== false,
+    text: '', fontSize: clamp(Number(cfg.sideShopFontSize) || 18, 6, 32),
+    bold: cfg.sideShopBold !== false, direction: 'top-down'
+  }, cfg[side === 'left' ? 'sideShopLeft' : 'sideShopRight'] || {});
+}
+
 function drawSideShopNames(ctx, p) {
   if (!cfg.compactLayout || !p.compactPlan) return;
   PWCompactLayout.drawSideNames(ctx, p.compactPlan, {
-    enabled: cfg.sideShopEnabled !== false, fontSize: clamp(Number(cfg.sideShopFontSize) || 18, 6, 32),
-    bold: cfg.sideShopBold !== false, scale: p.scale
+    scale: p.scale, left: getSideShopSettings('left'), right: getSideShopSettings('right')
   });
 }
 
@@ -1925,9 +1934,6 @@ async function downloadPdf() {
 // ---------- events ----------
 function wireEvents() {
   for (const [id, event, read] of [
-    ['sideShopEnabled', 'change', el => el.checked],
-    ['sideShopFontSize', 'input', el => clamp(Number(el.value) || 18, 6, 32)],
-    ['sideShopBold', 'change', el => el.checked],
     ['footerMessageAlign', 'change', el => el.value],
     ['footerMessageX', 'input', el => clamp(Number(el.value) || 0, 0, 100)],
     ['footerMessageY', 'input', el => clamp(Number(el.value) || 0, 0, 100)],

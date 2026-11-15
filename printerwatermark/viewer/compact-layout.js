@@ -135,7 +135,7 @@ const PWCompactLayout = (() => {
       if (!codes.length) continue;
       const x1 = side === 'left' ? 0 : margin + Math.min(...codes.map(b => b.left)) * scale - 1;
       const x2 = side === 'left' ? margin + Math.max(...codes.map(b => b.right)) * scale + 1 : W;
-      sideBands.push({ x1, x2, top: margin + H * .055 * headerScaleY, bottom: shipBottom });
+      sideBands.push({ side, x1, x2, top: margin + H * .055 * headerScaleY, bottom: shipBottom });
     }
     return { W, H, scale, margin, headerScaleY, headerEnd, shipEnd, shipBottom, footerY,
       sender: senderName(items), sideBands,
@@ -149,22 +149,26 @@ const PWCompactLayout = (() => {
   }
 
   function drawSideNames(ctx, layout, options) {
-    if (!layout || !layout.sender || options.enabled === false) return;
-    for (const band of layout.sideBands || []) {
+    if (!layout) return;
+    for (const [index, band] of (layout.sideBands || []).entries()) {
+      const side = band.side || (index === 0 ? 'left' : 'right');
+      const settings = { ...options, ...options[side] };
+      const text = String(settings.text || '').replace(/\s+/g, ' ').trim() || layout.sender;
+      if (settings.enabled === false || !text) continue;
       const width = band.x2 - band.x1, height = band.bottom - band.top;
       ctx.save();
       ctx.beginPath(); ctx.rect(band.x1, band.top, width, height); ctx.clip();
       ctx.fillStyle = '#ffffff'; ctx.fillRect(band.x1, band.top, width, height);
-      let size = Math.min(options.fontSize * options.scale, width * .94);
+      let size = Math.min(settings.fontSize * options.scale, width * .94);
       do {
-        ctx.font = `${options.bold !== false ? 'bold ' : ''}${size}px Arial`;
-        if (ctx.measureText(layout.sender).width <= height * .9) break;
+        ctx.font = `${settings.bold !== false ? 'bold ' : ''}${size}px Arial`;
+        if (ctx.measureText(text).width <= height * .9) break;
         size *= .95;
       } while (size > 1);
       ctx.translate((band.x1 + band.x2) / 2, (band.top + band.bottom) / 2);
-      ctx.rotate(-Math.PI / 2);
+      ctx.rotate(settings.direction === 'bottom-up' ? -Math.PI / 2 : Math.PI / 2);
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#000000';
-      ctx.fillText(layout.sender, 0, 0);
+      ctx.fillText(text, 0, 0);
       ctx.restore();
     }
   }

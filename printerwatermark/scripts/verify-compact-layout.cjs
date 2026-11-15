@@ -96,6 +96,21 @@ const { pathToFileURL } = require('node:url');
     }, { multi, legacyQty: process.argv.includes('--legacy-qty'), legacySize: process.argv.includes('--legacy-size') });
     assert(result.footer < (multi ? .84 : .73)); assert.equal(result.copies, 1); assert.equal(result.printCount, 1);
     assert(result.original); assert(result.configPreserved);
+    if (process.argv.includes('--side-settings')) {
+      await page.click('#btnToggleWm');
+      await page.fill('#sideShopLeftText', 'Shop bên trái');
+      await page.selectOption('#sideShopLeftDirection', 'bottom-up');
+      await page.fill('#sideShopRightText', 'Shop bên phải');
+      await page.fill('#sideShopRightFontSize', '22');
+      const separate = await page.evaluate(() => ({ left: getSideShopSettings('left'), right: getSideShopSettings('right') }));
+      assert.equal(separate.left.text, 'Shop bên trái'); assert.equal(separate.left.direction, 'bottom-up');
+      assert.equal(separate.right.text, 'Shop bên phải'); assert.equal(separate.right.direction, 'top-down'); assert.equal(separate.right.fontSize, 22);
+      await page.fill('#sideShopRightText', '');
+      assert.equal(await page.evaluate(() => getSideShopSettings('right').text), '');
+      await page.locator('#sideShopSettings fieldset').first().getByRole('button', { name: 'Dùng mặc định' }).click();
+      assert.equal(await page.evaluate(() => cfg.sideShopLeft), null);
+      await page.click('#sbClose');
+    }
     if (process.argv.includes('--legacy-qty')) {
       await page.click('#btnToggleWm');
       await page.fill('#qtyBadgeFontSize', '44');
