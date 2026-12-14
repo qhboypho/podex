@@ -120,7 +120,7 @@ const PWProfit = (() => {
       'Đã tính lãi ' + count + '/' + total + ' phiếu' + (unmatched ? ' · ' + unmatched + ' phiếu cần ghép SKU' : '');
   }
   const label = createMoneyLabel('profit', 'printProfit', 'tiền lãi', .74, .025, .19,
-    p => (p.estimatedProfit ? '≈' : '') + money(p.profit));
+    p => money(p.profit));
   const { draw, updateHandle, syncFields } = label;
   function render() {
     const pairs = $('#costPairs');

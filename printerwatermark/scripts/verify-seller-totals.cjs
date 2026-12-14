@@ -72,9 +72,14 @@ const { pathToFileURL } = require('node:url');
     assert.equal(await income(ids[0], ''), null);
     await page.evaluate(items => {
       chrome.tabs.sendMessage = async id => items[id - 1];
-      document.querySelector('#readIncome').click();
+      const refresh = PWProfit.refresh;
+      PWProfit.refresh = data => {
+        window.selectedIncome = data.get(items[0].id);
+        refresh(data);
+      };
+      return PWIncome.start();
     }, [estimate, final]);
-    await page.waitForFunction(() => document.querySelector('#incomeStatus').textContent.includes('Đã quyết toán 133.252'), null, { timeout: 2500 });
+    assert.deepEqual(await page.evaluate(()=>window.selectedIncome),final);
     await page.evaluate(() => {
       cfg.showOrderTotal = false;
       cfg.printProfit = true;

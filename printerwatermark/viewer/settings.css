@@ -1,0 +1,123 @@
+/* Inspector: navigation and file actions stay available while the controls scroll. */
+#btnToggleWm {display:inline-flex;align-items:center;gap:6px}
+#btnToggleWm svg {width:15px;height:15px;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linejoin:round}
+#btnToggleWm[aria-expanded=true] {color:white}
+#sidebar {
+  --ink:#152944; --muted:#54677e; --line:#dce4ef; --accent:#185dcd;
+  flex:0 0 min(394px, 100vw); width:min(394px, 100vw); padding:0; gap:0;
+  overflow:hidden; color:var(--ink); border-color:var(--line);
+  font:13px/1.45 "Segoe UI",Arial,sans-serif; box-shadow:-4px 0 16px #18325308;
+}
+#sidebar [hidden] {display:none!important}
+#sidebar svg {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+#sidebar button {font-family:inherit;cursor:pointer}
+#sidebar :is(button, input, select, textarea):focus-visible {outline:2px solid #3980ec;outline-offset:2px}
+#sidebar .sb-head {padding:17px 16px 10px 20px;gap:10px}
+#sidebar .sb-head>svg {color:var(--accent);width:21px;height:21px}
+#sidebar h2 {font-size:18px;letter-spacing:-.4px;line-height:1.25}
+#configSaveStatus {margin-left:auto;font-size:12px;color:#147052;display:flex;align-items:center;gap:5px}
+#configSaveStatus::before {content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+#sidebar #configSaveStatus[data-error=true] {color:#ad293b}
+#sidebar #sbClose {display:grid;place-items:center;border:0;padding:6px;color:var(--muted)}
+#settingsNav {display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--line);padding:0 10px}
+#settingsNav button {display:grid;justify-items:center;gap:4px;position:relative;padding:10px 0 12px;border:0;background:white;color:var(--muted);font-size:12px;font-weight:600}
+#settingsNav button:hover {background:#f6f9fe}
+#settingsNav [aria-current] {color:var(--accent)}
+#settingsNav [aria-current]::after {content:"";position:absolute;bottom:-1px;left:6px;right:6px;height:3px;background:currentColor;border-radius:3px 3px 0 0}
+#settingsScroll {overflow:auto;overscroll-behavior:contain;flex:1;min-height:0;scrollbar-width:thin;scrollbar-color:#c3cfdd transparent}
+#settingsScroll section {padding:20px;outline:none}
+#settingsScroll section+section {border-top:6px solid #f1f5fa}
+#sidebar h3 {font-size:15px;letter-spacing:-.2px;margin:0 0 6px;font-weight:650}
+#sidebar h3:not(:first-child), #sidebar .compact-only:has(#sideShopSettings) {border-top:1px solid var(--line);margin-top:16px;padding-top:18px}
+#sidebar fieldset {min-width:0;margin:0;border:0;padding:0}
+#sidebar .compact-only:disabled {opacity:.67}
+#sidebar .compact-only:disabled::before {content:"Bật Phiếu thu gọn để chỉnh các mục này.";display:block;padding:8px;background:#edf3fb;border-radius:6px}
+#sidebar .sb-hint, #sidebar .wm-switch small {display:block;font-size:12px;color:var(--muted);font-weight:400;line-height:1.5}
+#sidebar .sb-hint:empty {display:none}
+#sidebar .wm-switch {display:flex;flex-direction:row-reverse;justify-content:space-between;min-height:42px;gap:14px;padding:10px 0;margin:0;font-size:14px;font-weight:600}
+#sidebar .wm-switch small {margin-top:3px}
+#sidebar input[type=checkbox] {accent-color:var(--accent);cursor:pointer}
+#sidebar .wm-switch>input {appearance:none;flex:0 0 36px;width:36px;height:21px;background:#94a3b8;border-radius:20px;margin:0;position:relative}
+#sidebar .wm-switch>input::before {content:"";position:absolute;top:3px;left:3px;width:15px;height:15px;background:white;border-radius:50%;box-shadow:0 1px 3px #10203b35}
+#sidebar .wm-switch>input:checked {background:var(--accent)}
+#sidebar .wm-switch>input:checked::before {transform:translateX(15px)}
+#sidebar .wm-switch:hover>input:not(:disabled) {box-shadow:0 0 0 4px #185dcd10}
+#sidebar :disabled {cursor:default}
+#sidebar :is(input[type=text],input[type=number],textarea,select) {display:block;width:100%;min-width:0;min-height:34px;margin:0;padding:6px 8px;border:1px solid #cbd6e3;border-radius:7px;background:#fff;color:var(--ink);font:13px/1.4 "Segoe UI",Arial,sans-serif;font-variant-numeric:tabular-nums}
+#sidebar textarea {resize:vertical;line-height:1.55}
+#sidebar :is(input,textarea)::placeholder {color:#687b92}
+#sidebar :is(.side-fields,.footer-position-fields) {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:6px 0 10px}
+#sidebar :is(.side-fields,.footer-position-fields)>label, #sidebar .message-editor>label {display:grid;gap:5px;font-size:12px;color:#435974;font-weight:500;margin:0;min-width:0}
+#sidebar :is(.option-block,.card,.money-fields,.message-editor), #sidebar #sideShopSettings fieldset {margin:12px 0 0;border:1px solid var(--line);border-radius:11px;padding:13px;background:#f7f9fc}
+#sidebar :is(.option-block,.card,#sideShopSettings fieldset)>.wm-switch {padding:0;min-height:25px}
+#sidebar .side-fields {grid-template-columns:1fr 85px;gap:10px 12px;border-top:1px solid var(--line);padding-top:12px;margin:12px 0 0}
+#sidebar .side-Text {grid-column:1/-1}
+#sidebar .side-FontSize {grid-column:2;grid-row:2}
+#sidebar .side-Direction {grid-column:1;grid-row:2}
+#sidebar .side-fields .side-Bold, #sidebar .message-editor .bold-option {display:flex;align-items:center;gap:6px;align-self:end;min-height:32px;flex-direction:row-reverse;justify-content:flex-end}
+#sidebar .message-editor .bold-option {flex-direction:row;justify-content:center}
+#sidebar .side-fields .side-Bold {grid-column:1;grid-row:3}
+#sidebar .side-fields button, #sidebar .money-fields button {background:transparent;color:var(--accent);border:none;font-size:12px;padding:4px 0;min-height:28px}
+#sidebar .side-fields button:hover,#sidebar .money-fields button:hover {text-decoration:underline}
+#sidebar .side-fields button {justify-self:end}
+#sidebar :is(.size-opts,.qty-opts) {border-top:1px solid var(--line);gap:12px;padding-top:12px}
+#sidebar .row, #sidebar .fld {min-width:0;flex-wrap:wrap}
+#sidebar .row>*,#sidebar .fld>* {min-width:0}
+#sidebar .row label {flex:1 1 auto}
+#sidebar .row label:has(>input[type=number]) {flex:1 1 40%;white-space:nowrap;gap:8px}
+#sidebar .row .fld-slider {flex:1 1 65%}
+#sidebar .fld-slider .lbl {flex-basis:76px}
+#sidebar .row input[type=color] {max-width:44px;height:30px;border:1px solid #cbd6e3;border-radius:6px;background:white}
+#sidebar .row-bg {border:0}
+#sidebar .f-slider-num {min-height:28px}
+#sidebar .badge {color:#1554af;background:#e3edff;padding:4px 9px;font-size:11px}
+#sidebar .card .mini-btn {padding:5px 9px;font-size:12px}
+#sidebar .option-block .footer-position-fields {margin-top:14px}
+#sidebar .money-fields {margin:2px 0 10px;padding:10px 12px}
+#sidebar .money-fields .footer-position-fields {margin-top:0}
+#sidebar #refreshOrderTotals {margin-bottom:6px}
+#sidebar .footer-position-fields:has(>#footerFrameStrokeOptions[hidden]) {grid-template-columns:1fr 1fr}
+#sidebar :is(#orderTotalStatus,#profitStatus,#incomeStatus,#costSyncStatus) {margin:6px 0}
+#sidebar .price-tools {display:flex;gap:7px;flex-wrap:wrap;padding-top:7px}
+#sidebar .price-tools>.sb-hint {width:100%;margin:0}
+#sidebar .price-tools button {flex:1 0 auto}
+#sidebar #editCosts {background:#eaf2ff;border-color:#bfd4fa;color:#144fa6}
+#sidebar summary {color:var(--accent);cursor:pointer}
+#sidebar .message-editor {margin-top:0}
+#sidebar .message-editor textarea {margin:5px 0 12px}
+#sidebar .footer-frame-settings {margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+#sidebar .footer-frame-settings legend {font-weight:600;padding:0 8px 0 0}
+#sidebar .footer-frame-settings label {color:var(--muted);font-size:12px}
+#sidebar .footer-frame-settings select {margin:4px 0 8px}
+#footerFramePatternOptions:not([hidden]) {display:grid;grid-template-columns:1fr 98px;gap:10px}
+#sidebar #footerFrameText {grid-row:2}
+#footerFramePatternOptions label:last-child {grid-column:2;grid-row:1/3}
+#sidebar #footerFrameSize {margin-top:10px}
+#sidebar .tb-btn {min-height:33px;font-size:12px;border-color:#ccd6e3;border-radius:7px;color:#304866;font-weight:600}
+#sidebar .sb-actions button {flex:1}
+#sidebar .sb-actions:not(.row-io) button {color:var(--accent)}
+#sidebar .row-io {flex-wrap:nowrap;border-top:1px solid var(--line);padding:12px 16px;gap:6px;margin:0}
+#sidebar .row-io button {display:flex;align-items:center;justify-content:center;gap:6px;background:white;padding:5px 7px}
+#sidebar .row-io button:hover {background:#eff5ff}
+#sidebar .row-io svg {width:15px;height:15px}
+#sidebar #resetAll {color:#ab3642;flex:1.4;border-color:transparent}
+#sidebar #resetAll:hover {background:#fff0f0}
+#sidebar #layerList {gap:0}
+#sidebar .empty-layers {margin-top:12px}
+@media (max-width:900px) {
+  #sidebar {position:absolute;right:0;top:0;bottom:0;z-index:12}
+  main {position:relative}
+}
+@media (max-width:1250px) {
+  #toolbar {flex-wrap:wrap;gap:6px}
+  #toolbar .tb-right {flex-wrap:wrap;gap:5px}
+  #toolbar .tb-btn {padding-inline:9px}
+  #toolbar .tb-left {max-width:35vw}
+}
+@media (prefers-reduced-motion:no-preference) {
+  #sidebar .wm-switch>input::before {transition:transform .14s ease}
+}
+@media (forced-colors:active) {
+  #sidebar .wm-switch>input {appearance:auto}
+  #sidebar .wm-switch>input::before {display:none}
+}

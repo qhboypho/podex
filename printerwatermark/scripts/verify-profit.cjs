@@ -43,7 +43,7 @@ const { pathToFileURL } = require('node:url');
         PWProfit.refresh();
         return [amounts,p.profit];
       });
-      assert.deepEqual(output,[['≈20.697'],null]);
+      assert.deepEqual(output,[['20.697'],null]);
       if (size === 'M') await page.reload();
     }
     await page.evaluate(() => {

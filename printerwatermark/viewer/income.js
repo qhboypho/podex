@@ -69,27 +69,10 @@ const PWIncome = (() => {
     badge.hidden = !job.ids.length || (finished && !missing.length);
     badge.textContent = finished ? summary + (missing.length ? ' · Còn thiếu ' + missing.length : '') : summary + ' · Đã kiểm tra ' + job.done;
     const status = $('#incomeStatus');
-    status.textContent = badge.textContent + (job.reason ? '. ' + job.reason : '');
+    status.textContent = '';
     if (!finished) return;
-    if (!job.ids.length) status.textContent = 'Không tìm thấy ID đơn trên phiếu gọn.';
-    if (missing.length) {
-      const list = document.createElement('details');
-      const title = document.createElement('summary');
-      title.textContent = 'Xem ID thiếu hoặc có số liệu khác nhau';
-      list.append(title, document.createTextNode(missing.join(', ')));
-      status.append(list);
-    }
-    const details = document.createElement('details');
-    const summaryEl = document.createElement('summary');
-    summaryEl.textContent = 'Đối chiếu thu nhập TikTok';
-    details.append(summaryEl);
-    for (const item of results.values()) {
-      if (item.conflict) continue;
-      const row = document.createElement('div');
-      row.textContent = item.id + ' · ' + (item.settled ? 'Đã quyết toán ' : 'Ước tính ') + item.value.toLocaleString('vi-VN');
-      details.append(row);
-    }
-    if (details.children.length > 1) status.append(details);
+    if (!job.ids.length) status.textContent = 'Không tìm thấy mã đơn trên phiếu.';
+    else if (missing.length) status.textContent = 'Thiếu thu nhập của ' + missing.length + ' đơn. ' + (job.reason || '');
     $('#readIncome').textContent = missing.length ? 'Đọc lại đơn còn thiếu' : 'Cập nhật thu nhập hàng loạt';
   }
 

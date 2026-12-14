@@ -39,6 +39,15 @@ const clone = v => JSON.parse(JSON.stringify(v));
     };
     const old = await open(), edited = await open();
     await edited.click('#btnToggleWm');
+    for (const width of [760,1366]) {
+      await edited.setViewportSize({width,height:800});
+      for (const id of ['items','prices','marks','general']) {
+        const target = edited.locator('#settingsNav [aria-controls="' + id + '"]');
+        await target.click();
+        assert.equal(await target.getAttribute('aria-current'),'location');
+        assert.ok(await edited.locator('#settingsScroll').evaluate(el => el.scrollWidth <= el.clientWidth));
+      }
+    }
     const fill = async (selector, value, event = 'input') => { await edited.fill(selector, String(value)); await edited.locator(selector).dispatchEvent(event); };
     await edited.check('#groupCountEnabled');
     await fill('#groupCountX', 33); await fill('#groupCountY', 61); await fill('#groupCountFontSize', 41);

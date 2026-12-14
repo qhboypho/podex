@@ -42,6 +42,11 @@ const path = require('node:path');
       };
       pages = [...ids,ids[2],'invalid'].map(orderId => ({orderId,hasShippingLayout:true,
         compactProducts:[{product:'Áo khoác gió thêu Chùa 2 lớp', variant:'Gió trần bông-Đen',qty:1}]}));
+      const refresh = PWProfit.refresh;
+      PWProfit.refresh = data => {
+        if (data) window.received = new Map(data);
+        refresh(data);
+      };
       await PWIncome.start();
       return document.querySelector('#incomeStatus').textContent;
     },ids);
@@ -51,7 +56,8 @@ const path = require('node:path');
     assert.ok(peak <= 3);
     assert.equal(await page.locator('#incomeStatus details[open]').count(),0);
     assert.equal(await page.evaluate(() => pages[2].profit),null);
-    for(const [i,id] of ids.entries()) assert.ok(result.includes(id + ' · Ước tính ' + (150000+i).toLocaleString('vi-VN')));
+    assert.equal(result,'');
+    assert.deepEqual(await page.evaluate(ids=>ids.map(id=>window.received.get(id)?.value),ids),ids.map((_,i)=>150000+i));
     assert.deepEqual(errors,[]);
     await checkClosed();
     const resumed = await page.evaluate(async ids => {
@@ -70,8 +76,7 @@ const path = require('node:path');
       };
       await PWIncome.start();
       pause = false;
-      const before = document.querySelector('#incomeStatus').textContent;
-      const saved = ids.filter(id => before.includes(id + ' · Ước tính'));
+      const saved = [...window.received.keys()];
       const repeated = [];
       chrome.tabs.sendMessage = async (...args) => {
         const item = await send(...args);
@@ -83,7 +88,7 @@ const path = require('node:path');
     },ids.slice(0,9));
     assert.ok(resumed.saved > 0 && resumed.saved < 9);
     assert.deepEqual(resumed.repeated,[]);
-    assert.ok(resumed.after.startsWith('Thu nhập 9/9'));
+    assert.equal(resumed.after,'');
     await checkClosed();
     assert.deepEqual(errors,[]);
     console.log('PASS: stop, retry missing IDs, close background tabs');

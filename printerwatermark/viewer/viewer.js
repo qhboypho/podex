@@ -281,7 +281,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = chrome.runtime.getURL('pdfjs/pdf.worker
 function setConfigSaveStatus(state, error) {
   const status = $('#configSaveStatus');
   if (status) {
-    status.textContent = state === 'saving' ? 'Đang lưu cài đặt…' : state === 'saved' ? 'Đã lưu cài đặt' : 'Chưa lưu được cài đặt — hãy thử lại';
+    status.textContent = state === 'saving' ? 'Đang lưu…' : state === 'saved' ? 'Đã lưu' : 'Lỗi lưu cài đặt';
     status.dataset.error = String(state === 'error');
     status.title = error ? String(error.message || error) : '';
   }
@@ -2239,6 +2239,7 @@ async function downloadPdf() {
 
 // ---------- events ----------
 function wireEvents() {
+  initSettingsNav();
   orderTotalLabel.init();
   PWProfit.init();
   $('#showOrderTotal').addEventListener('change', async e => {
@@ -2308,7 +2309,7 @@ function wireEvents() {
       ++progressiveRenderId;
       await Promise.allSettled(pages.map(p => p.renderPromise).filter(Boolean));
       cfg.compactLayout = compactToggle.checked;
-      $('#newLayoutOptions').disabled = !cfg.compactLayout;
+      updateCompactFields();
       saveCfg();
       searchIndex = null; searchHits = [];
       const printRoot = $('#printRoot');
@@ -2375,6 +2376,7 @@ function wireEvents() {
   $('#btnToggleWm').onclick = () => {
     editing = !editing;
     $('#sidebar').classList.toggle('hidden', !editing);
+    $('#btnToggleWm').setAttribute('aria-expanded', String(editing));
     $('#btnToggleWm').classList.toggle('primary', editing);
     renderSidebar();
     buildHandles();
@@ -2383,6 +2385,8 @@ function wireEvents() {
   $('#sbClose').onclick = () => {
     editing = false;
     $('#sidebar').classList.add('hidden');
+    $('#btnToggleWm').setAttribute('aria-expanded', 'false');
+    $('#btnToggleWm').focus();
     $('#btnToggleWm').classList.remove('primary');
     buildHandles();
     applyZoom();
@@ -2431,7 +2435,7 @@ function wireEvents() {
     $('#imgInput').click();
   };
   $('#resetAll').onclick = () => {
-    if (!confirm('Xóa toàn bộ watermark đã cấu hình?')) return;
+    if (!confirm('Đặt lại toàn bộ cài đặt phiếu in và xóa các lớp watermark đã tạo?')) return;
     cfg = defaultCfg();
     saveCfg(true); renderSidebar(); buildHandles(); drawOverlays();
   };

@@ -16,26 +16,13 @@ function renderSizeBadgeCard() {
   card.className = 'card size-card';
   card.id = 'sizeBadgeCard';
 
-  const head = document.createElement('div');
-  head.className = 'card-head';
-  const badge = document.createElement('span');
-  badge.className = 'badge size';
-  badge.textContent = 'SIZE';
-  const headTitle = document.createElement('span');
-  headTitle.style.fontWeight = '600';
-  headTitle.style.fontSize = '12.5px';
-  headTitle.textContent = 'Hiện Size sản phẩm';
-  head.append(badge, headTitle);
-  card.append(head);
-
   const switchRow = document.createElement('label');
   switchRow.className = 'wm-switch';
-  switchRow.style.fontSize = '12px';
   switchRow.style.cursor = 'pointer';
   const cb = document.createElement('input');
   cb.type = 'checkbox';
   cb.checked = !!sb.enabled;
-  switchRow.append(cb, document.createTextNode(' Bật hiển thị Size tự động'));
+  switchRow.append(cb, document.createTextNode('Size sản phẩm'));
   card.append(switchRow);
 
   const opts = document.createElement('div');
@@ -71,7 +58,7 @@ function renderSizeBadgeCard() {
   const cbBg = document.createElement('input');
   cbBg.type = 'checkbox';
   cbBg.checked = !!sb.bgEnabled;
-  lblBg.append(cbBg, document.createTextNode(' Nền hộp (Background)'));
+  lblBg.append(cbBg, document.createTextNode(' Nền hộp'));
 
   const bgWrap = document.createElement('div');
   bgWrap.className = 'bg-color-wrap' + (sb.bgEnabled ? '' : ' hidden');
@@ -151,32 +138,18 @@ function renderQtyBadgeCard() {
   card.className = 'card qty-card';
   card.id = 'qtyBadgeCard';
 
-  const head = document.createElement('div');
-  head.className = 'card-head';
-  const badge = document.createElement('span');
-  badge.className = 'badge qty';
-  badge.textContent = 'QTY';
-  const headTitle = document.createElement('span');
-  headTitle.style.fontWeight = '600';
-  headTitle.style.fontSize = '12.5px';
-  headTitle.textContent = 'Số lượng lớn (2, 3…)';
-  head.append(badge, headTitle);
-  card.append(head);
-
   const positionHint = document.createElement('p');
   positionHint.className = 'sb-hint';
-  positionHint.textContent = 'Chỉnh con số lớn đặt riêng trên phiếu. X/Y tính theo toàn bộ phiếu; cũng có thể kéo điểm số lượng trên bản xem trước.';
-  card.append(positionHint);
+  positionHint.textContent = 'Chỉ hiện khi đơn có từ 2 sản phẩm. Kéo chấm số lượng trên phiếu để đổi vị trí.';
 
   const switchRow = document.createElement('label');
   switchRow.className = 'wm-switch';
-  switchRow.style.fontSize = '12px';
   switchRow.style.cursor = 'pointer';
   const cb = document.createElement('input');
   cb.type = 'checkbox';
   cb.checked = !!qb.enabled;
-  switchRow.append(cb, document.createTextNode(' Bật hiển thị Số lượng tự động (> 1)'));
-  card.append(switchRow);
+  switchRow.append(cb, document.createTextNode('Số lượng sản phẩm'));
+  card.append(switchRow, positionHint);
 
   const opts = document.createElement('div');
   opts.className = 'qty-opts' + (qb.enabled ? '' : ' hidden');
@@ -254,7 +227,7 @@ function renderQtyBadgeCard() {
   const cbBg = document.createElement('input');
   cbBg.type = 'checkbox';
   cbBg.checked = !!qb.bgEnabled;
-  lblBg.append(cbBg, document.createTextNode(' Nền hộp (Background)'));
+  lblBg.append(cbBg, document.createTextNode(' Nền hộp'));
 
   const bgWrap = document.createElement('div');
   bgWrap.className = 'bg-color-wrap' + (qb.bgEnabled ? '' : ' hidden');
@@ -316,13 +289,6 @@ function renderQtyBadgeCard() {
   rowPos.append(lx, ly);
   opts.append(rowPos);
 
-  const hint = document.createElement('p');
-  hint.className = 'sb-hint';
-  hint.style.color = '#e11d48';
-  hint.style.fontSize = '11.5px';
-  hint.style.margin = '4px 0 0 0';
-  hint.textContent = '⚠️ Chỉ hiển thị nổi bật với đơn có số lượng > 1 (đơn 1 sản phẩm sẽ tự động ẩn).';
-  opts.append(hint);
 
   // Thống kê số tem có số lượng > 1 trong file hiện tại
   if (pages && pages.length > 0) {
@@ -334,10 +300,10 @@ function renderQtyBadgeCard() {
     if (countMulti > 0) {
       statusMsg.style.color = '#16a34a';
       statusMsg.style.fontWeight = '600';
-      statusMsg.textContent = '✅ Phát hiện ' + countMulti + '/' + pages.length + ' tem có số lượng > 1 (đang hiển thị).';
+      statusMsg.textContent = countMulti + '/' + pages.length + ' phiếu có từ 2 sản phẩm.';
     } else {
       statusMsg.style.color = '#64748b';
-      statusMsg.textContent = 'ℹ️ File hiện tại: Cả ' + pages.length + ' tem đều có SL = 1 nên tự động ẩn.';
+      statusMsg.textContent = 'Cả ' + pages.length + ' phiếu đều có 1 sản phẩm.';
     }
     opts.append(statusMsg);
   }
@@ -382,7 +348,8 @@ function renderSideShopSettings() {
     const settings = getSideShopSettings(side);
     const box = document.createElement('fieldset');
     box.className = 'footer-message-settings';
-    const legend = document.createElement('legend'); legend.textContent = title; box.append(legend);
+    const form = document.createElement('div');
+    form.className = 'side-fields';
     const update = (field, value) => {
       cfg[key] = Object.assign({}, getSideShopSettings(side), { [field]: value });
       saveCfg(); scheduleRedraw();
@@ -390,14 +357,22 @@ function renderSideShopSettings() {
     const field = (caption, control, name, event, read) => {
       const label = document.createElement('label');
       control.id = key + name;
-      label.htmlFor = control.id; label.textContent = caption;
-      box.append(label, control);
+      label.htmlFor = control.id;
+      if (name === 'Enabled') {
+        label.className = 'wm-switch';
+        label.append(control, caption);
+        box.append(label, form);
+      } else {
+        label.className = 'side-' + name;
+        label.append(caption, control);
+        form.append(label);
+      }
       control.addEventListener(event, () => update(name[0].toLowerCase() + name.slice(1), read(control)));
     };
     const enabled = document.createElement('input'); enabled.type = 'checkbox'; enabled.checked = settings.enabled;
-    field('Bật chữ ' + title.toLowerCase(), enabled, 'Enabled', 'change', el => el.checked);
+    field(title, enabled, 'Enabled', 'change', el => el.checked);
     const text = document.createElement('input'); text.type = 'text'; text.value = settings.text || '';
-    text.placeholder = 'Để trống: tự lấy tên Người gửi'; text.className = 'side-shop-text';
+    text.placeholder = 'Tên người gửi'; text.className = 'side-shop-text';
     field('Nội dung', text, 'Text', 'input', el => el.value);
     const size = num(settings.fontSize, 6, 32, 1);
     field('Cỡ chữ', size, 'FontSize', 'input', el => clamp(Number(el.value) || 18, 6, 32));
@@ -411,7 +386,7 @@ function renderSideShopSettings() {
     field('Chiều đọc', direction, 'Direction', 'change', el => el.value);
     const reset = document.createElement('button'); reset.type = 'button'; reset.className = 'tb-btn'; reset.textContent = 'Dùng mặc định';
     reset.addEventListener('click', () => { cfg[key] = null; saveCfg(); renderSideShopSettings(); scheduleRedraw(); });
-    box.append(reset); container.append(box);
+    form.append(reset); container.append(box);
   }
 }
 
@@ -420,6 +395,36 @@ function updateFooterFrameOptions() {
   $('#footerFrameOptions').hidden = style === 'none';
   $('#footerFrameStrokeOptions').hidden = style === 'pattern';
   $('#footerFramePatternOptions').hidden = style !== 'pattern';
+}
+
+function updateCompactFields() {
+  $$('#sidebar .compact-only').forEach(box => { box.disabled = cfg.compactLayout === false; });
+}
+
+function initSettingsNav() {
+  const area = $('#settingsScroll');
+  const buttons = $$('#settingsNav button');
+  const sections = buttons.map(button => document.getElementById(button.getAttribute('aria-controls')));
+  const highlight = () => {
+    const top = area.getBoundingClientRect().top;
+    let active = sections.findLastIndex(section => section.getBoundingClientRect().top <= top + 12);
+    if (area.scrollTop > 0 && area.scrollTop + area.clientHeight >= area.scrollHeight - 2) active = sections.length - 1;
+    buttons.forEach((button, i) => {
+      if (i === Math.max(0, active)) button.setAttribute('aria-current', 'location');
+      else button.removeAttribute('aria-current');
+    });
+  };
+  buttons.forEach((button, i) => {
+    button.onclick = () => {
+      const section = sections[i];
+      section.tabIndex = -1;
+      section.focus({ preventScroll: true });
+      area.scrollTop += section.getBoundingClientRect().top - area.getBoundingClientRect().top;
+      highlight();
+    };
+  });
+  area.addEventListener('scroll', highlight, { passive: true });
+  new ResizeObserver(highlight).observe(area);
 }
 
 function renderSidebar() {
@@ -432,7 +437,7 @@ function renderSidebar() {
   $('#groupCountX').value = cfg.groupCountX === undefined ? 10 : cfg.groupCountX;
   $('#groupCountY').value = cfg.groupCountY === undefined ? 75 : cfg.groupCountY;
   $('#compactLayout').checked = cfg.compactLayout !== false;
-  $('#newLayoutOptions').disabled = cfg.compactLayout === false;
+  updateCompactFields();
   renderSideShopSettings();
   $('#footerMessageAlign').value = cfg.footerMessageAlign || 'center';
   $('#footerMessageX').value = cfg.footerMessageX === undefined ? 50 : cfg.footerMessageX;
@@ -461,7 +466,7 @@ function renderSidebar() {
   if (!cfg.layers.length) {
     const d = document.createElement('div');
     d.className = 'empty-layers';
-    d.innerHTML = 'Chưa có watermark nào.<br>Bấm <b>+ Thêm chữ</b> hoặc <b>+ Thêm logo</b> bên dưới.';
+    d.textContent = 'Thêm chữ hoặc logo để tạo lớp watermark đầu tiên.';
     list.append(d);
     return;
   }
@@ -543,6 +548,7 @@ function sliderFld(labelText, min, max, value, unit, onUpdate, cls) {
 
   const n = num(value, min, max, 1);
   n.className = 'f-slider-num';
+  n.setAttribute('aria-label', labelText + (unit ? ' (' + unit + ')' : ''));
 
   const u = document.createElement('span');
   u.className = 'slider-unit';
@@ -704,7 +710,7 @@ function buildTextCard(layer) {
   cbBg.type = 'checkbox';
   cbBg.className = 'f-bg-on';
   cbBg.checked = !!layer.bgEnabled;
-  lblBg.append(cbBg, document.createTextNode(' Nền chữ (Background)'));
+  lblBg.append(cbBg, document.createTextNode(' Nền chữ'));
 
   const bgWrap = document.createElement('div');
   bgWrap.className = 'bg-color-wrap' + (layer.bgEnabled ? '' : ' hidden');

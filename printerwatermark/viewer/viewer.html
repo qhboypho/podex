@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Watermark In Đơn Hàng</title>
   <link rel="stylesheet" href="viewer.css">
+  <link rel="stylesheet" href="settings.css" media="screen">
 </head>
 <body>
   <header id="toolbar">
@@ -31,7 +32,7 @@
       <button id="btnSortOrders" class="tb-btn hidden" title="Gom nhóm các tem có cùng tên sản phẩm và size đứng liền nhau để dễ soạn hàng">🔀 Sắp xếp theo SP & Size</button>
       <button id="btnOpenFile" class="tb-btn">Chọn PDF</button>
       <button id="btnHistory" class="tb-btn" title="Mở danh sách đơn đã lưu">Lịch sử in</button>
-      <button id="btnToggleWm" class="tb-btn accent">Watermark</button>
+      <button id="btnToggleWm" class="tb-btn accent" aria-controls="sidebar" aria-expanded="false" title="Cài đặt phiếu in và watermark"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 4h4v4H7zM13 10h4v4h-4zM7 16h4v4H7z"/></svg>Cài đặt</button>
       <button id="btnDownload" class="tb-btn">Tải PDF</button>
       <button id="btnPrint" class="tb-btn primary">In đơn</button>
     </div>
@@ -60,131 +61,141 @@
       <div id="pages" class="hidden"></div>
     </section>
 
-    <aside id="sidebar" class="hidden">
+    <aside id="sidebar" class="hidden" aria-label="Cài đặt phiếu in">
       <div class="sb-head">
-        <h2>Watermark</h2>
-        <button id="sbClose" class="tb-btn" title="Đóng">×</button>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 4h4v4H7zM13 10h4v4h-4zM7 16h4v4H7z"/></svg>
+        <h2>Cài đặt phiếu in</h2>
+        <span id="configSaveStatus" role="status" aria-live="polite">Tự động lưu</span>
+        <button id="sbClose" class="tb-btn" aria-label="Đóng cài đặt"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       </div>
-      <p id="configSaveStatus" class="sb-hint" role="status" aria-live="polite"></p>
-      <label class="wm-switch layout-master-switch">
-        <input type="checkbox" id="compactLayout">
-        <span>Bật layout mới (tùy chỉnh phiếu)</span>
-      </label>
-      <p class="sb-hint">Bật: phiếu gọn, gom sản phẩm/lời nhắn và vùng watermark riêng. Tắt: phiếu gốc và watermark cũ. Các cài đặt vẫn được giữ.</p>
-      <label class="wm-switch">
-        <input type="checkbox" id="autoSortEnabled">
-        <span>Tự động gom nhóm Vận chuyển, SP & SKU khi mở file</span>
-      </label>
-      <label class="wm-switch">
-        <input type="checkbox" id="wmEnabled">
-        <span>Bật watermark</span>
-      </label>
-      <label class="wm-switch">
-        <input type="checkbox" id="thermalMode">
-        <span>Máy in nhiệt - in đậm đen watermark</span>
-      </label>
-      <div id="qtyBadgeBox"></div>
-      <fieldset class="footer-message-settings">
-        <legend>Tổng nhóm sản phẩm</legend>
-        <label class="wm-switch"><input id="groupCountEnabled" type="checkbox"> Hiện số tổng trên phiếu đầu và cuối (tổng ≥ 3)</label>
-        <label for="groupCountFontSize">Cỡ chữ</label><input id="groupCountFontSize" type="number" min="8" max="120">
-        <div class="footer-position-fields">
-          <label>X (%) <input id="groupCountX" type="number" min="0" max="100"></label>
-          <label>Y (%) <input id="groupCountY" type="number" min="0" max="100"></label>
-        </div>
-        <p class="sb-hint">Chỉ sản phẩm đầu của mỗi đơn tham gia gom nhóm và cộng Qty, tách theo hãng/SKU/size. Sản phẩm sau vẫn in đầy đủ. Nhóm 1–2 cái không hiện số. Kéo Σ để đặt vị trí; X/Y tự lưu.</p>
-      </fieldset>
-      <fieldset id="newLayoutOptions"><legend>Cấu hình layout mới</legend>
-      <label class="wm-switch"><input type="checkbox" id="showOrderTotal"> Hiện tổng tiền khách đặt</label>
-      <div id="orderTotalFields" class="money-fields" hidden>
-        <div class="footer-position-fields">
-          <label>Cỡ chữ (pt)<input id="orderTotalFontSize" type="number" min="4" max="120" placeholder="Tự động"></label>
-          <label>X (%)<input id="orderTotalX" type="number" min="0" max="100" step="0.1" placeholder="Tự động"></label>
-          <label>Y (%)<input id="orderTotalY" type="number" min="0" max="100" step="0.1" placeholder="Tự động"></label>
-        </div>
-        <p class="sb-hint">Kéo chấm xanh ₫ ở mép phải tổng tiền. Vị trí và cỡ chữ tự lưu cho mọi phiếu.</p>
-        <button class="tb-btn" id="resetOrderTotal" type="button">Đặt lại vị trí và cỡ chữ</button>
-      </div>
-      <p class="sb-hint" id="orderTotalStatus" role="status"></p>
-      <button class="tb-btn" type="button" id="refreshOrderTotals" hidden>Đọc lại từ TikTok Shop</button>
-      <label class="wm-switch"><input id="printProfit" type="checkbox"> In lãi trên phiếu giao khách</label>
-      <div id="profitFields" class="money-fields" hidden>
-        <div class="footer-position-fields">
-          <label>Cỡ chữ (pt)<input id="profitFontSize" type="number" min="4" max="120" placeholder="Tự động"></label>
-          <label>X (%)<input id="profitX" type="number" min="0" max="100" step="0.1" placeholder="Tự động"></label>
-          <label>Y (%)<input id="profitY" type="number" min="0" max="100" step="0.1" placeholder="Tự động"></label>
-        </div>
-        <p class="sb-hint">Kéo chấm tím ₫ ở mép phải số lãi. Vị trí và cỡ chữ tự lưu cho mọi phiếu.</p>
-        <button class="tb-btn" id="resetProfit" type="button">Đặt lại vị trí và cỡ chữ</button>
-      </div>
-      <div class="sb-hint" id="profitStatus" role="status"></div>
-      <button class="tb-btn" type="button" id="editCosts">Giá gốc & ghép SKU</button>
-      <button class="tb-btn" type="button" id="syncCosts">Đồng bộ giá gốc</button>
-      <div class="sb-hint" id="costSyncStatus" role="status"></div>
-      <button class="tb-btn" type="button" id="readIncome">Đọc thu nhập hàng loạt</button>
-      <button class="tb-btn" type="button" id="stopIncome" hidden>Dừng</button>
-      <div class="sb-hint" id="incomeStatus" role="status"></div>
-      <p class="sb-hint">≈ là lãi ước tính. Giữ đăng nhập TikTok Shop để tự quét khi bật in lãi.</p>
-
-      <div id="sideShopSettings"></div>
-      <p class="sb-hint">Mặc định hai mép lấy tên Người gửi, đọc từ trên xuống dưới. Để trống nội dung để dùng tên shop; tắt từng mép để giữ mã vận đơn gốc.</p>
-      <label class="wm-switch" title="Bật/tắt riêng chữ tên shop; trạng thái được lưu cùng cấu hình watermark">
-        <input type="checkbox" id="footerNameEnabled">
-        <span>Bật chữ “Hiếu Quỳnh” ở đáy phiếu</span>
-      </label>
-      <div class="footer-message-settings">
-        <label class="wm-switch"><input type="checkbox" id="footerMessageEnabled"> Bật lời nhắn trên chữ Hiếu Quỳnh</label>
-        <label for="footerMessageText">Nội dung lời nhắn</label>
-        <textarea id="footerMessageText" rows="5"></textarea>
-        <label for="footerMessageFontSize">Cỡ chữ</label>
-        <input id="footerMessageFontSize" type="number" min="8" max="40" value="16">
-        <label><input id="footerMessageBold" type="checkbox" checked> In đậm</label>
-        <label for="footerMessageAlign">Căn chữ</label>
-        <select id="footerMessageAlign"><option value="left">Trái</option><option value="center">Giữa</option><option value="right">Phải</option></select>
-        <div class="footer-position-fields">
-          <label>X (%) <input id="footerMessageX" type="number" min="0" max="100"></label>
-          <label>Y (%) <input id="footerMessageY" type="number" min="0" max="100"></label>
-          <label>Rộng (%) <input id="footerMessageWidth" type="number" min="10" max="95"></label>
-        </div>
-        <p class="sb-hint">Vị trí trong vùng trống phía trên tên shop. Chữ tự thu nhỏ khi thiếu chỗ; cỡ chữ đã lưu không đổi.</p>
-        <fieldset class="footer-frame-settings">
-          <legend>Khung quanh lời nhắn</legend>
-          <label for="footerFrameStyle">Kiểu khung</label>
-          <select id="footerFrameStyle">
-            <option value="none">Không có</option>
-            <option value="solid">Nét liền</option>
-            <option value="dashed">Nét đứt</option>
-            <option value="dotted">Nét chấm</option>
-            <option value="pattern">Lặp biểu tượng / chữ</option>
-          </select>
-          <div id="footerFrameOptions" hidden>
+      <nav id="settingsNav" aria-label="Đi đến nhóm cài đặt">
+        <button type="button" aria-controls="general" aria-current="location"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 9V3h12v6M6 18H3V9h18v9h-3M6 14h12v7H6zM17 11.5h1"/></svg>Phiếu in</button>
+        <button type="button" aria-controls="items"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5"/></svg>Sản phẩm</button>
+        <button type="button" aria-controls="prices"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 5h20v14H2zM2 9h20M6 15h4"/></svg>Tiền đơn</button>
+        <button type="button" aria-controls="marks"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 3h16v4M12 3v17M8 20h8M4 7V3"/></svg>Watermark</button>
+      </nav>
+      <div id="settingsScroll">
+        <section id="general">
+          <h3>Thiết lập chung</h3>
+          <label class="wm-switch"><input id="compactLayout" type="checkbox"><span>Phiếu thu gọn<small>Gộp sản phẩm và lời nhắn trên cùng một phiếu.</small></span></label>
+          <label class="wm-switch"><input id="autoSortEnabled" type="checkbox"><span>Tự động gom đơn<small>Xếp theo hãng vận chuyển, sản phẩm, SKU và size.</small></span></label>
+          <label class="wm-switch"><input id="thermalMode" type="checkbox"><span>Chế độ in nhiệt<small>In watermark bằng màu đen đậm.</small></span></label>
+          <fieldset class="compact-only">
+            <h3>Hai mép phiếu</h3>
+            <p class="sb-hint">Để trống để dùng tên người gửi. Tắt từng bên để giữ mã vận đơn.</p>
+            <div id="sideShopSettings"></div>
+          </fieldset>
+        </section>
+        <section id="items">
+          <h3>Thông tin sản phẩm</h3>
+          <div id="sizeBadgeBox"></div>
+          <div id="qtyBadgeBox"></div>
+          <div class="option-block">
+            <label class="wm-switch"><input id="groupCountEnabled" type="checkbox"><span>Tổng theo nhóm<small>Hiện trên phiếu đầu và cuối khi nhóm có từ 3 sản phẩm cùng hãng, SKU và size.</small></span></label>
             <div class="footer-position-fields">
-              <label id="footerFrameStrokeOptions">Dày nét (pt) <input id="footerFrameThickness" type="number" min="0.25" max="5" step="0.25"></label>
-              <label>Độ đậm (%) <input id="footerFrameOpacity" type="number" min="10" max="100" step="5"></label>
-              <label>Hở chữ (pt) <input id="footerFramePadding" type="number" min="0" max="12" step="0.5"></label>
+              <label>Cỡ chữ (pt)<input id="groupCountFontSize" type="number" min="8" max="120"></label>
+              <label>X (%)<input id="groupCountX" type="number" min="0" max="100"></label>
+              <label>Y (%)<input id="groupCountY" type="number" min="0" max="100"></label>
             </div>
-            <div id="footerFramePatternOptions" hidden>
-              <label for="footerFrameText">Biểu tượng hoặc chữ lặp</label>
-              <input id="footerFrameText" type="text" maxlength="24" placeholder="★">
-              <label>Cỡ chữ lặp (pt) <input id="footerFrameSize" type="number" min="3" max="20"></label>
-            </div>
+            <p class="sb-hint">Chỉ tính sản phẩm đầu tiên mỗi đơn. Kéo dấu Σ để đổi vị trí.</p>
           </div>
-        </fieldset>
-      </div>
-      </fieldset>
-      <div id="sizeBadgeBox"></div>
-      <div id="layerList"></div>
-      <div class="sb-actions">
-        <button id="addText" class="tb-btn">+ Thêm chữ</button>
-        <button id="addLogo" class="tb-btn">+ Thêm logo</button>
-        <button id="resetAll" class="tb-btn danger">Đặt lại</button>
+        </section>
+        <section id="prices">
+          <h3>Tiền đơn hàng</h3>
+          <fieldset id="newLayoutOptions" class="compact-only">
+            <label class="wm-switch"><input id="showOrderTotal" type="checkbox"><span>Tổng tiền khách đặt</span></label>
+            <div id="orderTotalFields" class="money-fields" hidden>
+              <div class="footer-position-fields">
+                <label>Cỡ chữ (pt)<input id="orderTotalFontSize" type="number" min="4" max="120" placeholder="Tự động"></label>
+                <label>X (%)<input id="orderTotalX" type="number" min="0" max="100" step="0.1" placeholder="Tự động"></label>
+                <label>Y (%)<input id="orderTotalY" type="number" min="0" max="100" step="0.1" placeholder="Tự động"></label>
+              </div>
+              <p class="sb-hint">Kéo chấm xanh ₫ ở mép phải tổng tiền. Vị trí và cỡ chữ tự lưu cho mọi phiếu.</p>
+              <button class="tb-btn" id="resetOrderTotal" type="button">Đặt lại vị trí và cỡ chữ</button>
+            </div>
+            <p class="sb-hint" id="orderTotalStatus" role="status"></p>
+            <button class="tb-btn" type="button" id="refreshOrderTotals" hidden>Đọc lại từ TikTok Shop</button>
+            <label class="wm-switch"><input id="printProfit" type="checkbox" title="Lãi là số ước tính khi đơn chưa quyết toán"><span>In lãi trên phiếu giao khách</span></label>
+            <div id="profitFields" class="money-fields" hidden>
+              <div class="footer-position-fields">
+                <label>Cỡ chữ (pt)<input id="profitFontSize" type="number" min="4" max="120" placeholder="Tự động"></label>
+                <label>X (%)<input id="profitX" type="number" min="0" max="100" step="0.1" placeholder="Tự động"></label>
+                <label>Y (%)<input id="profitY" type="number" min="0" max="100" step="0.1" placeholder="Tự động"></label>
+              </div>
+              <p class="sb-hint">Kéo chấm tím ₫ ở mép phải số lãi. Vị trí và cỡ chữ tự lưu cho mọi phiếu.</p>
+              <button class="tb-btn" id="resetProfit" type="button">Đặt lại vị trí và cỡ chữ</button>
+            </div>
+            <div class="sb-hint" id="profitStatus" role="status"></div>
+            <h3>Giá gốc và thu nhập</h3>
+            <div class="price-tools">
+              <button class="tb-btn" type="button" id="editCosts">Giá gốc & ghép SKU</button>
+              <button class="tb-btn" type="button" id="syncCosts">Đồng bộ giá gốc</button>
+              <div class="sb-hint" id="costSyncStatus" role="status"></div>
+              <button class="tb-btn" type="button" id="readIncome">Đọc thu nhập hàng loạt</button>
+              <button class="tb-btn" type="button" id="stopIncome" hidden>Dừng</button>
+              <div class="sb-hint" id="incomeStatus" role="status"></div>
+            </div>
+          </fieldset>
+        </section>
+        <section id="marks">
+          <h3>Chân phiếu</h3>
+          <fieldset class="compact-only">
+            <label class="wm-switch"><input id="footerNameEnabled" type="checkbox"><span>Tên shop</span></label>
+            <label class="wm-switch"><input id="footerMessageEnabled" type="checkbox"><span>Lời nhắn cho khách</span></label>
+            <div class="message-editor">
+              <label for="footerMessageText">Nội dung lời nhắn</label>
+              <textarea id="footerMessageText" rows="4"></textarea>
+              <div class="footer-position-fields">
+                <label>Cỡ chữ (pt)<input id="footerMessageFontSize" type="number" min="8" max="40" value="16"></label>
+                <label>Căn chữ<select id="footerMessageAlign"><option value="left">Trái</option><option value="center">Giữa</option><option value="right">Phải</option></select></label>
+                <label class="bold-option"><input id="footerMessageBold" type="checkbox" checked> In đậm</label>
+              </div>
+              <div class="footer-position-fields">
+                <label>X (%) <input id="footerMessageX" type="number" min="0" max="100"></label>
+                <label>Y (%) <input id="footerMessageY" type="number" min="0" max="100"></label>
+                <label>Rộng (%) <input id="footerMessageWidth" type="number" min="10" max="95"></label>
+              </div>
+              <p class="sb-hint">Chữ tự thu nhỏ khi thiếu chỗ trên phiếu.</p>
+              <fieldset class="footer-frame-settings">
+                <legend>Khung quanh lời nhắn</legend>
+                <label for="footerFrameStyle">Kiểu khung</label>
+                <select id="footerFrameStyle">
+                  <option value="none">Không có</option>
+                  <option value="solid">Nét liền</option>
+                  <option value="dashed">Nét đứt</option>
+                  <option value="dotted">Nét chấm</option>
+                  <option value="pattern">Lặp biểu tượng / chữ</option>
+                </select>
+                <div id="footerFrameOptions" hidden>
+                  <div class="footer-position-fields">
+                    <label id="footerFrameStrokeOptions">Dày nét (pt) <input id="footerFrameThickness" type="number" min="0.25" max="5" step="0.25"></label>
+                    <label>Độ đậm (%) <input id="footerFrameOpacity" type="number" min="10" max="100" step="5"></label>
+                    <label>Hở chữ (pt) <input id="footerFramePadding" type="number" min="0" max="12" step="0.5"></label>
+                  </div>
+                  <div id="footerFramePatternOptions" hidden>
+                    <label for="footerFrameText">Biểu tượng hoặc chữ lặp</label>
+                    <input id="footerFrameText" type="text" maxlength="24" placeholder="★">
+                    <label>Cỡ chữ lặp (pt) <input id="footerFrameSize" type="number" min="3" max="20"></label>
+                  </div>
+                </div>
+              </fieldset>
+            </div>
+          </fieldset>
+          <h3>Chữ và logo</h3>
+          <label class="wm-switch"><input id="wmEnabled" type="checkbox"><span>Hiển thị các lớp watermark</span></label>
+          <div class="sb-actions">
+            <button id="addText" class="tb-btn">+ Thêm chữ</button>
+            <button id="addLogo" class="tb-btn">+ Thêm logo</button>
+          </div>
+          <div id="layerList"></div>
+          <p class="sb-hint">Kéo các chấm tròn trên phiếu xem trước để chỉnh vị trí.</p>
+        </section>
       </div>
       <div class="sb-actions row-io">
-        <button id="btnExportCfg" class="tb-btn" title="Xuất toàn bộ cài đặt ra file JSON để dùng cho trình duyệt / profile khác">📥 Xuất cài đặt</button>
-        <button id="btnImportCfg" class="tb-btn" title="Nhập cài đặt từ file JSON đã xuất">📤 Nhập cài đặt</button>
+        <button id="btnImportCfg" class="tb-btn" title="Nhập cài đặt từ file JSON"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>Nhập</button>
+        <button id="btnExportCfg" class="tb-btn" title="Xuất cài đặt ra file JSON"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Xuất</button>
+        <button id="resetAll" class="tb-btn danger"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4v6h6M4 9a8.5 8.5 0 1 1 1 9"/></svg>Đặt lại tất cả</button>
       </div>
-      <p class="sb-hint">Mẹo: kéo trực tiếp điểm tròn trên trang xem trước để đặt vị trí bất kỳ.<br>
-      Cấu hình <b>tự động lưu</b> — lần sau bấm in từ sàn, watermark tự áp dụng ngay, không cần chỉnh lại.</p>
     </aside>
   </main>
 
