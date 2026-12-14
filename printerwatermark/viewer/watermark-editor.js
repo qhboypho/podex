@@ -415,7 +415,22 @@ function renderSideShopSettings() {
   }
 }
 
+function updateFooterFrameOptions() {
+  const style = $('#footerFrameStyle').value;
+  $('#footerFrameOptions').hidden = style === 'none';
+  $('#footerFrameStrokeOptions').hidden = style === 'pattern';
+  $('#footerFramePatternOptions').hidden = style !== 'pattern';
+}
+
 function renderSidebar() {
+  orderTotalLabel.syncFields();
+  PWProfit.syncFields();
+  $('#refreshOrderTotals').hidden = !cfg.showOrderTotal;
+  $('#orderTotalStatus').hidden = !cfg.showOrderTotal;
+  $('#groupCountEnabled').checked = !!cfg.groupCountEnabled;
+  $('#groupCountFontSize').value = cfg.groupCountFontSize || 28;
+  $('#groupCountX').value = cfg.groupCountX === undefined ? 10 : cfg.groupCountX;
+  $('#groupCountY').value = cfg.groupCountY === undefined ? 75 : cfg.groupCountY;
   $('#compactLayout').checked = cfg.compactLayout !== false;
   $('#newLayoutOptions').disabled = cfg.compactLayout === false;
   renderSideShopSettings();
@@ -427,6 +442,13 @@ function renderSidebar() {
   $('#footerMessageText').value = cfg.footerMessageText === undefined ? defaultCfg().footerMessageText : cfg.footerMessageText;
   $('#footerMessageFontSize').value = cfg.footerMessageFontSize || 16;
   $('#footerMessageBold').checked = cfg.footerMessageBold !== false;
+  const frameDefaults = defaultCfg();
+  for (const id of ['footerFrameStyle', 'footerFrameThickness', 'footerFrameOpacity',
+    'footerFramePadding', 'footerFrameText', 'footerFrameSize']) {
+    $('#' + id).value = cfg[id] ?? frameDefaults[id];
+  }
+  if (!$('#footerFrameStyle').value) $('#footerFrameStyle').value = 'none';
+  updateFooterFrameOptions();
   $('#footerNameEnabled').checked = cfg.footerNameEnabled !== false;
   if ($('#autoSortEnabled')) $('#autoSortEnabled').checked = !!cfg.autoSort;
   $('#wmEnabled').checked = !!cfg.enabled;

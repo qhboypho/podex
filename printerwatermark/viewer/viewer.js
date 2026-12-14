@@ -32,7 +32,7 @@ function getPageText(page) {
 }
 let drag = null;
 let redrawQueued = false;
-let saveTimer = null;
+let configStore = null;
 let currentImgLayerId = null;
 
 const uid = () => 'l' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -55,6 +55,13 @@ function defaultCfg() {
   return {
     enabled: true,
     footerNameEnabled: true,
+    showOrderTotal: false,
+    orderTotalFontSize: null,
+    orderTotalX: null,
+    orderTotalY: null,
+    profitFontSize: null,
+    profitX: null,
+    profitY: null,
     footerMessageEnabled: true,
     footerMessageText: '★ Nếu chim ưng hãy cho shop đánh giá 5 sao nhé ^_^\n★ Cần hoàn nhanh cứ nhắn shop hỗ trợ đừng đánh rá 1 sao nhé khách yêu !',
     footerMessageFontSize: 16,
@@ -63,6 +70,12 @@ function defaultCfg() {
     footerMessageX: 50,
     footerMessageY: 100,
     footerMessageWidth: 94,
+    footerFrameStyle: 'none',
+    footerFrameThickness: 1,
+    footerFrameOpacity: 100,
+    footerFramePadding: 3,
+    footerFrameText: '★',
+    footerFrameSize: 8,
     layers: [],
     zoom: 'fit',
     thermal: false,
@@ -73,6 +86,10 @@ function defaultCfg() {
     sideShopBold: true,
     sideShopLeft: null,
     sideShopRight: null,
+    groupCountEnabled: false,
+    groupCountFontSize: 28,
+    groupCountX: 10,
+    groupCountY: 75,
     autoSort: true,
     autoSortMigrated: true,
     sizeBadge: {
@@ -123,7 +140,8 @@ async function ensurePagesMetadataScanned(showProgress = false) {
         const tc = await getPageText(page);
         const t = tc.items.map(it => it.str || '').join(' ');
         if (!p.carrier) p.carrier = extractCarrierFromText(t, tc.items);
-        const tbl = getTableCols(tc.items);
+        const allRows = getTableCols(tc.items);
+        const tbl = PWCompactLayout.productRows(tc.items, allRows)[0] || allRows;
         if (tbl) {
           if (tbl.productName && !p.productName) p.productName = tbl.productName;
           if (tbl.skuText && !p.skuText) p.skuText = tbl.skuText;
@@ -192,6 +210,7 @@ async function applyOrderSorting(notifyUser = false) {
 
   pages = sortOrderGroups(groups);
   isSorted = true;
+  if (cfg.groupCountEnabled) await refreshGroupCounts();
 
   const container = $('#pages');
   for (const p of pages) {
@@ -199,6 +218,8 @@ async function applyOrderSorting(notifyUser = false) {
   }
 
   updateSortButtonUI();
+
+  if (cfg.groupCountEnabled) await drawOverlays();
 
   if (notifyUser) {
     const vcMsg = distinctCarriers > 1 ? ('theo ' + distinctCarriers + ' hãng vận chuyển và ') : '';
@@ -210,6 +231,10 @@ function resetPagesToOriginalOrder() {
   if (!pages.length) return;
   pages.sort((a, b) => a.originalIndex - b.originalIndex);
   isSorted = false;
+  if (cfg.groupCountEnabled) {
+    assignGroupCounts();
+    drawOverlays();
+  }
 
   const container = $('#pages');
   for (const p of pages) {
@@ -253,53 +278,54 @@ function newImageLayer() {
 pdfjsLib.GlobalWorkerOptions.workerSrc = chrome.runtime.getURL('pdfjs/pdf.worker.min.js');
 
 // ---------- config ----------
-async function loadCfg() {
-  try {
-    const o = await chrome.storage.local.get({ wmConfig: null });
-    if (o.wmConfig && typeof o.wmConfig === 'object') {
-      cfg = Object.assign(defaultCfg(), o.wmConfig);
-      // Cập nhật một lần cỡ mặc định cũ theo yêu cầu tăng chữ tên shop.
-      if (!o.wmConfig.sideShopFontVersion && o.wmConfig.sideShopFontSize === 12) {
-        cfg.sideShopFontSize = 18;
-        cfg.sideShopFontVersion = 2;
-        saveCfg();
-      }
-      // Mặc định tự động gom nhóm SP & SKU khi mở file cho tất cả người dùng
-      if (!o.wmConfig.autoSortMigrated) {
-        cfg.autoSort = true;
-        cfg.autoSortMigrated = true;
-        saveCfg();
-      }
-      if (o.wmConfig.sizeBadge && typeof o.wmConfig.sizeBadge === 'object') {
-        cfg.sizeBadge = Object.assign(defaultCfg().sizeBadge, o.wmConfig.sizeBadge);
-      } else {
-        cfg.sizeBadge = defaultCfg().sizeBadge;
-      }
-      if (o.wmConfig.qtyBadge && typeof o.wmConfig.qtyBadge === 'object') {
-        cfg.qtyBadge = Object.assign(defaultCfg().qtyBadge, o.wmConfig.qtyBadge);
-      } else {
-        cfg.qtyBadge = defaultCfg().qtyBadge;
-      }
-    } else {
-      cfg = defaultCfg();
-    }
-  } catch (e) { /* ignore */ }
+function setConfigSaveStatus(state, error) {
+  const status = $('#configSaveStatus');
+  if (status) {
+    status.textContent = state === 'saving' ? 'Đang lưu cài đặt…' : state === 'saved' ? 'Đã lưu cài đặt' : 'Chưa lưu được cài đặt — hãy thử lại';
+    status.dataset.error = String(state === 'error');
+    status.title = error ? String(error.message || error) : '';
+  }
+  if (error) console.warn('[PW] Lưu/đọc cấu hình lỗi:', error);
 }
 
-function saveCfg() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    try { chrome.storage.local.set({ wmConfig: cfg }); } catch (e) { /* ignore */ }
-  }, 250);
+async function loadCfg() {
+  try {
+    const o = await PWConfigStore.read(chrome.storage.local);
+    const old = o.wmConfig && typeof o.wmConfig === 'object' ? o.wmConfig : null;
+    cfg = Object.assign(defaultCfg(), old || {});
+    cfg.sizeBadge = Object.assign(defaultCfg().sizeBadge, old && old.sizeBadge || {});
+    cfg.qtyBadge = Object.assign(defaultCfg().qtyBadge, old && old.qtyBadge || {});
+    configStore = PWConfigStore.create({ storage: chrome.storage.local, getConfig: () => cfg, onStatus: setConfigSaveStatus });
+    let migrated = false;
+    // Cập nhật một lần cỡ mặc định cũ theo yêu cầu tăng chữ tên shop.
+    if (old && !old.sideShopFontVersion && old.sideShopFontSize === 12) {
+      cfg.sideShopFontSize = 18; cfg.sideShopFontVersion = 2; migrated = true;
+    }
+    // Mặc định tự động gom nhóm SP & SKU khi mở file cho tất cả người dùng
+    if (old && !old.autoSortMigrated) {
+      cfg.autoSort = true; cfg.autoSortMigrated = true; migrated = true;
+    }
+    if (migrated) await saveCfg();
+  } catch (error) {
+    cfg = defaultCfg();
+    setConfigSaveStatus('error', error);
+  }
+}
+
+function saveCfg(replace = false) {
+  if (!configStore) return Promise.resolve(false);
+  return replace ? configStore.replace() : configStore.save();
 }
 
 window.addEventListener('pagehide', () => {
-  clearTimeout(saveTimer);
-  try { chrome.storage.local.set({ wmConfig: cfg }); } catch (e) { /* ignore */ }
+  // Tab cũ không có chỉnh sửa không được ghi đè snapshot lên cấu hình mới.
+  if (configStore) configStore.flush();
 });
 
-function exportConfig() {
+async function exportConfig() {
   try {
+    if (configStore) await configStore.flush();
+    const persisted = await PWConfigStore.read(chrome.storage.local);
     const now = new Date();
     const stamp = String(now.getFullYear()) +
       String(now.getMonth() + 1).padStart(2, '0') +
@@ -308,7 +334,7 @@ function exportConfig() {
       version: 1,
       app: 'watermark-in-don-hang',
       exportedAt: now.toISOString(),
-      wmConfig: cfg
+      wmConfig: persisted.wmConfig || cfg
     };
     const json = JSON.stringify(data, null, 2);
     const blob = new Blob([json], { type: 'application/json' });
@@ -364,9 +390,10 @@ function importConfigFile(file) {
         if (printRoot) printRoot.remove();
       }
       cfg = merged;
-      await chrome.storage.local.set({ wmConfig: cfg });
+      if (!await saveCfg(true)) throw new Error('Không lưu được cấu hình vừa nhập');
       renderSidebar();
       if (layoutChanged && pdfDoc) await renderAllPages();
+      else if (cfg.groupCountEnabled && pdfDoc) await refreshGroupCounts();
       drawOverlays();
       buildHandles();
       toast('Đã nhập cài đặt thành công (' + cfg.layers.length + ' watermark)!');
@@ -446,6 +473,12 @@ async function extractOrderInfo() {
       const p = pages.find(pg => pg.originalIndex === i);
       if (p) {
         if (!p.carrier) p.carrier = extractCarrierFromText(t, tc.items);
+        const firstProduct = PWCompactLayout.productRows(tc.items, getTableCols(tc.items))[0];
+        if (firstProduct) {
+          p.productName = firstProduct.productName;
+          p.skuText = firstProduct.skuText || firstProduct.sellerSkuText || '';
+          p.sizeText = extractSizeFromText(firstProduct.skuText, null) || p.sizeText;
+        }
         if (!p.sizeText) p.sizeText = extractSizeFromText(t, tc.items);
         if (!p.productName) p.productName = extractProductFromText(t, tc.items);
         if (!p.skuText) p.skuText = extractSkuFromText(t, tc.items);
@@ -699,7 +732,13 @@ async function loadPdfUrl(url) {
   $('#loadError').classList.add('hidden');
   setBusy('Đang tải PDF...');
   try {
-    const resp = await chrome.runtime.sendMessage({ type: 'PW_FETCH_PDF', url });
+    let resp;
+    try {
+      resp = await PWPDFLoader.fetchData(url);
+    } catch (directError) {
+      // Giữ luồng service worker cũ làm dự phòng cho link không tải trực tiếp được.
+      resp = await chrome.runtime.sendMessage({ type: 'PW_FETCH_PDF', url });
+    }
     if (resp && resp.ok) {
       await loadPdfDataUrl(resp.data, guessNameFromUrl(url), url);
     } else {
@@ -787,35 +826,45 @@ async function prepareCompactOrders() {
     const page = await pdfDoc.getPage(p.originalIndex);
     const tc = await getPageText(page);
     const table = getTableCols(tc.items);
-    const rows = PWCompactLayout.productRows(tc.items, table).map(row =>
+    const productTables = PWCompactLayout.productRows(tc.items, table);
+    const rows = productTables.map(row =>
       PWCompactLayout.describeRow(row, extractSizeFromText(row.skuText, null) || '—'));
     const text = tc.items.map(it => it.str || '').join(' ');
     const order = text.match(/order\s*id\s*[:#]?\s*(\d{8,25})/i);
     p.orderId = order ? order[1] : '';
-    p.customerMessage = PWCompactLayout.customerMessage(tc.items);
+    p.orderNotes = PWCompactLayout.orderNotes(tc.items);
     p.compactProducts = rows;
     if (rows.length) p.qty = rows.reduce((sum, row) => sum + row.qty, 0);
-    if (rows.length) { p.sizeText = rows[0].size; p.productName = rows[0].product; }
+    if (rows.length) {
+      p.sizeText = rows[0].size; p.productName = rows[0].product;
+      p.skuText = productTables[0].skuText || productTables[0].sellerSkuText || '';
+    }
     const viewport = page.getViewport({ scale: p.scale });
     const ownPlan = PWCompactLayout.plan(tc.items, viewport, table, { ...p, productRows: rows });
     p.compactSource = { items: tc.items, viewport, table };
     p.hasShippingLayout = !!ownPlan;
-    const combinedMessage = [...new Set([previous && previous.customerMessage, p.customerMessage].filter(Boolean))].join(' · ');
-    const mergedPlan = previous && PWCompactLayout.plan(previous.compactSource.items,
-      previous.compactSource.viewport, previous.compactSource.table,
-      { ...previous, productRows: [...previous.compactProducts, ...rows], customerMessage: combinedMessage });
-    // Chỉ gom trang tiếp liền kề có cùng Order ID, bảng đọc đủ và không có khối vận chuyển.
-    if (!ownPlan && mergedPlan && previous && p.orderId && p.orderId === previous.orderId && (rows.length || p.customerMessage) &&
-      !/người\s*nhận|recipient/i.test(text) && previous.compactProducts.length + rows.length <= 2) {
-      previous.compactProducts.push(...rows);
-      previous.qty = previous.compactProducts.reduce((sum, row) => sum + row.qty, 0);
-      previous.customerMessage = combinedMessage;
-      mergedPageTargets.set(p.originalIndex, previous.originalIndex);
-      p.el.remove();
-      p.base.width = 0; p.base.height = 0; p.ovl.width = 0; p.ovl.height = 0;
-    } else {
-      previous = ownPlan ? p : null;
+    // Chỉ gom trang liền kề cùng Order ID, không có khối vận chuyển.
+    if (!ownPlan && previous && p.orderId && p.orderId === previous.orderId &&
+      !tc.items.some(item => /^(?:người\s*nhận|recipient)\b/i.test((item.str || '').trim())) &&
+      previous.compactProducts.length + rows.length <= 2 &&
+      (rows.length || p.orderNotes.length || PWCompactLayout.isTotalsOnlyPage(tc.items, p.orderId, previous.qty))) {
+      const productRows = [...previous.compactProducts, ...rows];
+      const orderNotes = [...previous.orderNotes];
+      for (const note of p.orderNotes) {
+        if (!orderNotes.some(existing => existing.label === note.label && existing.text === note.text)) orderNotes.push(note);
+      }
+      const { items, viewport: sourceViewport, table: sourceTable } = previous.compactSource;
+      if (PWCompactLayout.plan(items, sourceViewport, sourceTable, { ...previous, productRows, orderNotes })) {
+        previous.compactProducts = productRows;
+        previous.qty = productRows.reduce((sum, row) => sum + row.qty, 0);
+        previous.orderNotes = orderNotes;
+        mergedPageTargets.set(p.originalIndex, previous.originalIndex);
+        p.el.remove();
+        p.base.width = 0; p.base.height = 0; p.ovl.width = 0; p.ovl.height = 0;
+        continue;
+      }
     }
+    previous = ownPlan ? p : null;
   }
   pages = pages.filter(p => !mergedPageTargets.has(p.originalIndex));
 }
@@ -852,28 +901,85 @@ function watermarkPageY(p, percent) {
 function fitFooterMessage(ctx, options) {
   const { text, W, top, bottom, scale, requestedSize, bold } = options;
   const padding = W * .025;
-  const width = Math.min(W - padding * 2, W * clamp(Number(options.width) || 94, 10, 95) / 100);
-  const center = clamp(W * options.x / 100, padding + width / 2, W - padding - width / 2);
+  const safeWidth = W - padding * 2;
+  const wrapWidth = Math.min(safeWidth, W * clamp(Number(options.width) || 94, 10, 95) / 100);
   const available = Math.max(0, bottom - top);
+  const align = ['left', 'center', 'right'].includes(options.align) ? options.align : 'center';
+  const frame = options.frame;
+  const requestedPx = requestedSize * scale;
+  const isPattern = frame && frame.style === 'pattern';
+  let patternSize, patternWidth, patternHeight;
+  if (isPattern) {
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    patternSize = frame.size * scale;
+    ctx.font = `bold ${patternSize}px Arial`;
+    const metrics = ctx.measureText(frame.text);
+    patternWidth = Math.max(metrics.width, 2 * (metrics.actualBoundingBoxLeft || 0), 2 * (metrics.actualBoundingBoxRight || 0));
+    patternHeight = Math.max(patternSize, 2 * (metrics.actualBoundingBoxAscent || 0), 2 * (metrics.actualBoundingBoxDescent || 0));
+    const ratio = Math.min(1, safeWidth * .22 / Math.max(1, patternWidth));
+    patternSize *= ratio;
+    patternWidth *= ratio;
+    patternHeight *= ratio;
+  }
+  ctx.textAlign = align;
+  ctx.textBaseline = 'top';
   const measure = size => {
+    if (size <= 0) return { lines: [], size: 0, height: 0, width: wrapWidth };
     ctx.font = `${bold ? 'bold ' : ''}${size}px Arial`;
+    const ratio = size / requestedPx;
+    const thickness = frame ? frame.thickness * scale * ratio : 0;
+    const gap = frame ? frame.padding * scale * ratio : 0;
+    const edgeX = isPattern ? patternWidth * ratio : thickness;
+    const edgeY = isPattern ? patternHeight * ratio : thickness;
+    const insetX = gap + edgeX;
+    const insetY = gap + edgeY;
+    const width = frame ? Math.min(wrapWidth, Math.max(1, safeWidth - insetX * 2)) : wrapWidth;
     const lines = wrapText(ctx, text, width);
-    return { lines, height: lines.length * size * 1.15, size };
+    const lineHeight = size * 1.15;
+    const result = { lines, height: lines.length * lineHeight, size, width };
+    if (!frame) return result;
+
+    // Đo nét chữ thực tế, kể cả dấu tiếng Việt và phần chữ nhô khỏi vị trí căn lề.
+    let left = Infinity, right = -Infinity, upper = Infinity, lower = -Infinity;
+    lines.forEach((line, i) => {
+      if (!line) return;
+      const metrics = ctx.measureText(line);
+      const advance = align === 'center' ? metrics.width / 2 : align === 'right' ? metrics.width : 0;
+      const baseline = i * lineHeight;
+      left = Math.min(left, -(metrics.actualBoundingBoxLeft ?? advance));
+      right = Math.max(right, metrics.actualBoundingBoxRight ?? metrics.width - advance);
+      upper = Math.min(upper, baseline - (metrics.actualBoundingBoxAscent ?? 0));
+      lower = Math.max(lower, baseline + (metrics.actualBoundingBoxDescent ?? size));
+    });
+    result.height = lower - upper + 2 * insetY;
+    result.frame = { ...frame, left: left - insetX, top: upper - insetY, width: right - left + 2 * insetX,
+      height: result.height, thickness, size: patternSize * ratio, edgeX, edgeY };
+    return result;
   };
-  let result = measure(requestedSize * scale);
-  if (result.height > available) {
+  const fits = result => result.height <= available && (!result.frame || result.frame.width <= safeWidth);
+  let result = measure(requestedPx);
+  if (!fits(result)) {
     let low = 0, high = result.size;
     for (let i = 0; i < 24; i++) {
       const mid = (low + high) / 2;
-      const candidate = measure(mid);
-      if (candidate.height <= available) low = mid;
+      if (fits(measure(mid))) low = mid;
       else high = mid;
     }
     result = measure(low);
   }
-  const align = ['left', 'center', 'right'].includes(options.align) ? options.align : 'center';
-  return { ...result, width, align, x: center + (align === 'left' ? -width / 2 : align === 'right' ? width / 2 : 0),
-    y: top + Math.max(0, available - result.height) * clamp(options.y, 0, 100) / 100 };
+  const { width } = result;
+  const center = clamp(W * options.x / 100, padding + width / 2, W - padding - width / 2);
+  let x = center + (align === 'left' ? -width / 2 : align === 'right' ? width / 2 : 0);
+  let y = top + Math.max(0, available - result.height) * clamp(options.y, 0, 100) / 100;
+  if (result.frame) {
+    const box = result.frame;
+    x = clamp(x, padding - box.left, W - padding - box.left - box.width);
+    box.left += x;
+    y -= box.top;
+    box.top += y;
+  }
+  return { ...result, align, x, y };
 }
 
 function drawFooterShopName(ctx, p) {
@@ -899,15 +1005,147 @@ function drawFooterShopName(ctx, p) {
       top: (p.compactPlan ? p.compactPlan.footerY : H - freeHeight) + padding,
       bottom: H - padding - nameHeight * 1.2 - (nameHeight ? gap : 0),
       scale: p.scale, requestedSize: clamp(Number(cfg.footerMessageFontSize) || 16, 8, 40),
-      bold: cfg.footerMessageBold !== false, align: cfg.footerMessageAlign,
+      bold: cfg.footerMessageBold !== false, align: cfg.footerMessageAlign, frame: getFooterFrameSettings(),
       width: cfg.footerMessageWidth, x: cfg.footerMessageX === undefined ? 50 : cfg.footerMessageX,
       y: cfg.footerMessageY === undefined ? 100 : cfg.footerMessageY });
+    if (layout.frame) drawFooterFrame(ctx, layout.frame);
     ctx.font = `${cfg.footerMessageBold !== false ? 'bold ' : ''}${layout.size}px Arial`;
     ctx.textAlign = layout.align;
     ctx.textBaseline = 'top';
     layout.lines.forEach((line, i) => ctx.fillText(line, layout.x, layout.y + i * layout.size * 1.15));
   }
   ctx.restore();
+}
+
+function getFooterFrameSettings() {
+  const style = cfg.footerFrameStyle;
+  if (!['solid', 'dashed', 'dotted', 'pattern'].includes(style)) return null;
+  return {
+    style,
+    thickness: clamp(Number(cfg.footerFrameThickness) || 1, .25, 5),
+    opacity: clamp(Number(cfg.footerFrameOpacity) || 100, 10, 100),
+    padding: clamp(Number(cfg.footerFramePadding) || 0, 0, 12),
+    text: String(cfg.footerFrameText || '').slice(0, 24).trim() || '★',
+    size: clamp(Number(cfg.footerFrameSize) || 8, 3, 20)
+  };
+}
+
+function drawFooterFrame(ctx, frame) {
+  const { left, top, width, height, thickness, style, opacity } = frame;
+  ctx.save();
+  ctx.globalAlpha = opacity / 100;
+  if (style === 'pattern') {
+    ctx.fillStyle = '#000000';
+    // Một số emoji dùng font màu. In chúng thành đen trên máy in nhiệt.
+    if (cfg.thermal) ctx.filter = 'grayscale(1) brightness(0)';
+    ctx.font = `bold ${frame.size}px Arial`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const x = left + frame.edgeX / 2, y = top + frame.edgeY / 2;
+    const dx = width - frame.edgeX, dy = height - frame.edgeY;
+    const columns = clamp(Math.floor(dx / (frame.edgeX + frame.size * .35)), 1, 120);
+    const rows = clamp(Math.floor(dy / (frame.edgeY + frame.size * .35)), 1, 120);
+    for (let i = 0; i <= columns; i++) {
+      ctx.fillText(frame.text, x + dx * i / columns, y);
+      ctx.fillText(frame.text, x + dx * i / columns, y + dy);
+    }
+    for (let i = 1; i < rows; i++) {
+      ctx.fillText(frame.text, x, y + dy * i / rows);
+      ctx.fillText(frame.text, x + dx, y + dy * i / rows);
+    }
+  } else {
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = thickness;
+    if (style === 'dashed') ctx.setLineDash([thickness * 4, thickness * 2]);
+    if (style === 'dotted') {
+      ctx.lineCap = 'round';
+      ctx.setLineDash([0, thickness * 2.5]);
+    }
+    ctx.strokeRect(left + thickness / 2, top + thickness / 2, width - thickness, height - thickness);
+  }
+  ctx.restore();
+}
+
+function assignGroupCounts() {
+  const totals = PWGroupCounts.build(pages, cleanBaseSku, getSizeRank);
+  for (const p of pages) p.groupTotals = totals.get(p) || [];
+  if (editing) buildHandles();
+}
+
+async function refreshGroupCounts() {
+  if (!cfg.groupCountEnabled) return;
+  await ensurePagesMetadataScanned();
+  for (const p of pages) {
+    if (p.compactProducts && p.compactProducts.length) p.groupCountRows = p.compactProducts;
+    else if (!p.groupCountRows) {
+      const text = await getPageText(await pdfDoc.getPage(p.originalIndex));
+      p.groupCountRows = PWCompactLayout.productRows(text.items, getTableCols(text.items)).map(row =>
+        PWCompactLayout.describeRow(row, extractSizeFromText(row.skuText, null) || '—'));
+    }
+  }
+  assignGroupCounts();
+}
+
+function drawGroupCounts(ctx, p) {
+  if (!cfg.groupCountEnabled || !p.groupTotals || !p.groupTotals.length) return;
+  const fs = clamp(Number(cfg.groupCountFontSize) || 28, 8, 120) * p.scale;
+  ctx.save(); ctx.font = `bold ${fs}px Arial`; ctx.fillStyle = '#000000';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const x = clamp(Number(cfg.groupCountX) || 0, 0, 100) / 100 * p.base.width;
+  const y = clamp(Number(cfg.groupCountY) || 0, 0, 100) / 100 * p.base.height;
+  p.groupTotals.forEach((total, i) => ctx.fillText(String(total), x, y + i * fs * 1.2));
+  ctx.restore();
+}
+
+let totalRequest = 0;
+async function readOrderTotals() {
+  const request = ++totalRequest;
+  const status = $('#orderTotalStatus');
+  const ids = [...new Set(pages.filter(p => p.hasShippingLayout && p.orderId).map(p => p.orderId))];
+  if (!cfg.showOrderTotal || !cfg.compactLayout || !ids.length) {
+    status.textContent = 'Giữ tab danh sách đơn TikTok Shop mở khi in.';
+    return;
+  }
+  status.textContent = 'Đang đọc tổng tiền…';
+  const totals = new Map();
+  let connected = false;
+  try {
+    const tabs = await chrome.tabs.query({ url: ['https://seller-vn.tiktok.com/*', 'https://seller.tiktok.com/*'] });
+    const replies = await Promise.allSettled(tabs.map(tab =>
+      chrome.tabs.sendMessage(tab.id, { type: 'PW_READ_TOTALS', ids }, { frameId: 0 })));
+    for (const reply of replies) {
+      if (reply.status !== 'fulfilled' || !Array.isArray(reply.value)) continue;
+      connected = true;
+      for (const [id, value] of reply.value) {
+        const conflict = totals.has(id) && totals.get(id) !== value;
+        totals.set(id, conflict || !Number.isSafeInteger(value) || value < 0 ? null : value);
+      }
+    }
+  } catch { /* Tab Seller Center có thể đã đóng. */ }
+  try {
+    const saved = await chrome.storage.session.get(ids.map(id => 'pw_total_' + id));
+    for (const id of ids) {
+      const entry = saved['pw_total_' + id];
+      if (!totals.has(id) && entry && Date.now() - entry.time < 1800000 && Number.isSafeInteger(entry.value)) {
+        totals.set(id, entry.value);
+      }
+    }
+  } catch { /* Vẫn dùng kết quả đọc trực tiếp nếu bộ nhớ phiên không khả dụng. */ }
+  if (request !== totalRequest || !cfg.showOrderTotal || !cfg.compactLayout) return;
+  for (const p of pages) {
+    if (Number.isSafeInteger(p.detailTotal)) p.orderTotal = p.detailTotal;
+    else if (totals.has(p.orderId)) p.orderTotal = totals.get(p.orderId);
+  }
+  updateTotalStatus(ids, connected);
+}
+
+function updateTotalStatus(ids, connected) {
+  const status = $('#orderTotalStatus');
+  const found = new Set(pages.filter(p => Number.isSafeInteger(p.orderTotal)).map(p => p.orderId));
+  const count = ids.filter(id => found.has(id)).length;
+  status.textContent = 'Có giá ' + count + '/' + ids.length + ' đơn.' +
+    (count === ids.length ? '' : connected ? ' Cuộn đến đơn còn thiếu trên TikTok Shop rồi bấm đọc lại.'
+      : ' Chưa kết nối được tab TikTok Shop. Tải lại trang danh sách đơn rồi bấm đọc lại.');
 }
 
 function drawOverlayForPage(p) {
@@ -931,6 +1169,11 @@ function drawOverlayForPage(p) {
     }
   }
   drawFooterShopName(ctx, p);
+  drawGroupCounts(ctx, p);
+  drawOrderTotal(ctx, p);
+  orderTotalLabel.updateHandle(p);
+  PWProfit.draw(ctx, p);
+  PWProfit.updateHandle(p);
 }
 
 function getSideShopSettings(side) {
@@ -1082,10 +1325,12 @@ async function renderRemainingPagesProgressive(startIndex) {
 }
 
 async function renderAllPages() {
-  ++progressiveRenderId;
+  const renderId = ++progressiveRenderId;
   const container = $('#pages');
   container.innerHTML = '';
   pages = [];
+  PWIncome.reset();
+  PWProfit.reset();
   updateCompactStatus();
   metadataScanned = false;
   isSorted = false;
@@ -1166,7 +1411,15 @@ async function renderAllPages() {
     pageEl.append(printButton);
   }
 
+  if (cfg.compactLayout || cfg.autoSort || cfg.groupCountEnabled) {
+    await PWPDFLoader.prefetchText(pdfDoc, getPageText);
+    if (renderId !== progressiveRenderId) return;
+  }
   await prepareCompactOrders();
+  if (renderId !== progressiveRenderId) return;
+  PWProfit.refresh();
+  if (cfg.showOrderTotal) await readOrderTotals();
+  if (renderId !== progressiveRenderId) return;
   total = pages.length;
   showDropzone(false);
   $('#docName').textContent = docName;
@@ -1187,10 +1440,14 @@ async function renderAllPages() {
   }
 
   // Render ngay 3 trang đầu tiên (< 1s) để người dùng xem và tương tác tức thì
-  const immediateCount = Math.min(3, total);
-  for (let i = 0; i < immediateCount; i++) {
-    await renderSinglePage(pages[i]);
+  if (renderId !== progressiveRenderId) return;
+  if (cfg.compactLayout && cfg.printProfit) {
+    PWProfit.syncCosts();
+    PWIncome.start();
   }
+  if (cfg.groupCountEnabled) await refreshGroupCounts();
+  const immediateCount = Math.min(3, total);
+  await Promise.all(pages.slice(0, immediateCount).map(p => renderSinglePage(p)));
   buildHandles();
 
   // Tải ngầm các trang còn lại theo lô nhỏ mà không gây đơ giao diện
@@ -1657,6 +1914,17 @@ function buildHandles() {
       h.title = layer.type === 'text' ? (layer.text || 'Chữ') : 'Logo';
       p.el.append(h);
     }
+    if (cfg.groupCountEnabled && p.groupTotals && p.groupTotals.length) {
+      const h = document.createElement('div');
+      h.className = 'wm-handle group-count-handle';
+      h.dataset.type = 'groupCount';
+      h.style.left = cfg.groupCountX + '%';
+      h.style.top = cfg.groupCountY + '%';
+      h.title = 'Kéo vị trí số tổng nhóm';
+      p.el.append(h);
+    }
+    orderTotalLabel.updateHandle(p);
+    PWProfit.updateHandle(p);
     if (cfg.sizeBadge && cfg.sizeBadge.enabled) {
       const h = document.createElement('div');
       h.className = 'wm-handle size-handle';
@@ -1693,6 +1961,19 @@ function syncLayerInputs(layer) {
 $('#pages').addEventListener('pointerdown', e => {
   const h = e.target.closest('.wm-handle');
   if (!h) return;
+  if (h.dataset.type === 'profit' || h.dataset.type === 'orderTotal') {
+    drag = { type: h.dataset.type, pageEl: h.closest('.page'), startX: e.clientX, startY: e.clientY,
+      initX: parseFloat(h.style.left), initY: parseFloat(h.style.top) };
+    h.setPointerCapture(e.pointerId);
+    e.preventDefault();
+    return;
+  }
+  if (h.dataset.type === 'groupCount') {
+    drag = { type: 'groupCount', pageEl: h.closest('.page'), startX: e.clientX, startY: e.clientY,
+      initX: cfg.groupCountX, initY: cfg.groupCountY };
+    e.preventDefault();
+    return;
+  }
   if (h.dataset.type === 'sizeBadge') {
     const pageEl = h.closest('.page');
     drag = {
@@ -1742,6 +2023,24 @@ window.addEventListener('pointermove', e => {
   const dy = (e.clientY - drag.startY) / (r.height * zoneRatio) * 100;
   const newX = clampPct(drag.initX + dx);
   const newY = clampPct(drag.initY + dy);
+
+  if (drag.type === 'profit' || drag.type === 'orderTotal') {
+    cfg[drag.type + 'X'] = newX;
+    cfg[drag.type + 'Y'] = newY;
+    (drag.type === 'profit' ? PWProfit : orderTotalLabel).syncFields();
+    scheduleRedraw();
+    return;
+  }
+  if (drag.type === 'groupCount') {
+    cfg.groupCountX = newX; cfg.groupCountY = newY;
+    $$('.wm-handle[data-type="groupCount"]').forEach(handle => {
+      handle.style.left = newX + '%'; handle.style.top = newY + '%';
+    });
+    $('#groupCountX').value = newX;
+    $('#groupCountY').value = newY;
+    scheduleRedraw();
+    return;
+  }
 
   if (drag.type === 'sizeBadge') {
     cfg.sizeBadge.x = newX;
@@ -1810,6 +2109,9 @@ function composePageCanvas(p) {
     drawQtyBadgeSync(c, p.qty, p.ptW, p.ptH, p.scale, false);
   }
   drawFooterShopName(c, p);
+  drawGroupCounts(c, p);
+  drawOrderTotal(c, p);
+  PWProfit.draw(c, p);
   return tmp;
 }
 
@@ -1868,9 +2170,11 @@ async function preparePrintRoot(force, onProgress, selectedPages = pages) {
 }
 
 async function printPdf(selectedPages) {
+  if (configStore) await configStore.flush();
   // Nút in toàn bộ có thể truyền MouseEvent: chỉ nhận danh sách trang tường minh.
   const printPages = Array.isArray(selectedPages) ? selectedPages : pages;
   if (!printPages.length) { toast('Chưa có file PDF để in.'); return; }
+  if (!await PWIncome.beforeOutput(printPages)) return;
   setBusy('Đang chuẩn bị in: 0/' + printPages.length + ' tem...');
   try {
     preparePrintStyle();
@@ -1886,7 +2190,9 @@ async function printPdf(selectedPages) {
 }
 
 async function downloadPdf() {
+  if (configStore) await configStore.flush();
   if (!pages.length) { toast('Chưa có file PDF để tải.'); return; }
+  if (!await PWIncome.beforeOutput(pages)) return;
   const total = pages.length;
   setBusy('Đang tạo PDF: 0/' + total + ' trang...');
   try {
@@ -1933,6 +2239,39 @@ async function downloadPdf() {
 
 // ---------- events ----------
 function wireEvents() {
+  orderTotalLabel.init();
+  PWProfit.init();
+  $('#showOrderTotal').addEventListener('change', async e => {
+    cfg.showOrderTotal = e.target.checked;
+    orderTotalLabel.syncFields();
+    $('#refreshOrderTotals').hidden = !cfg.showOrderTotal;
+    $('#orderTotalStatus').hidden = !cfg.showOrderTotal;
+    saveCfg();
+    if (configStore) await configStore.flush();
+    await readOrderTotals();
+    await drawOverlays();
+  });
+  $('#readIncome').onclick = PWIncome.start;
+  $('#stopIncome').onclick = PWIncome.stop;
+  $('#refreshOrderTotals').onclick = async () => {
+    await readOrderTotals();
+    await drawOverlays();
+  };
+  for (const [id, event, read] of [
+    ['groupCountEnabled', 'change', el => el.checked],
+    ['groupCountFontSize', 'input', el => clamp(Number(el.value) || 28, 8, 120)],
+    ['groupCountX', 'input', el => clamp(Number(el.value) || 0, 0, 100)],
+    ['groupCountY', 'input', el => clamp(Number(el.value) || 0, 0, 100)]
+  ]) {
+    $('#' + id).addEventListener(event, async e => {
+      cfg[id] = read(e.target); saveCfg();
+      try {
+        if (id === 'groupCountEnabled' && cfg[id] && pdfDoc) await refreshGroupCounts();
+        buildHandles();
+        await drawOverlays();
+      } catch (error) { toast('Không đọc được tổng nhóm: ' + (error && error.message || error)); }
+    });
+  }
   for (const [id, event, read] of [
     ['footerMessageAlign', 'change', el => el.value],
     ['footerMessageX', 'input', el => clamp(Number(el.value) || 0, 0, 100)],
@@ -1941,10 +2280,18 @@ function wireEvents() {
     ['footerMessageEnabled', 'change', el => el.checked],
     ['footerMessageText', 'input', el => el.value],
     ['footerMessageFontSize', 'change', el => clamp(Number(el.value) || 16, 8, 40)],
-    ['footerMessageBold', 'change', el => el.checked]
+    ['footerMessageBold', 'change', el => el.checked],
+    ['footerFrameStyle', 'change', el => el.value],
+    ['footerFrameThickness', 'change', el => clamp(Number(el.value) || 1, .25, 5)],
+    ['footerFrameOpacity', 'change', el => clamp(Number(el.value) || 100, 10, 100)],
+    ['footerFramePadding', 'change', el => clamp(Number(el.value) || 0, 0, 12)],
+    ['footerFrameText', 'input', el => el.value],
+    ['footerFrameSize', 'change', el => clamp(Number(el.value) || 8, 3, 20)]
   ]) {
     $('#' + id).addEventListener(event, e => {
-      cfg[id] = read(e.target); saveCfg(); drawOverlays();
+      cfg[id] = read(e.target);
+      if (id === 'footerFrameStyle') updateFooterFrameOptions();
+      saveCfg(); drawOverlays();
     });
   }
   $('#footerNameEnabled').addEventListener('change', e => {
@@ -2086,7 +2433,7 @@ function wireEvents() {
   $('#resetAll').onclick = () => {
     if (!confirm('Xóa toàn bộ watermark đã cấu hình?')) return;
     cfg = defaultCfg();
-    saveCfg(); renderSidebar(); buildHandles(); drawOverlays();
+    saveCfg(true); renderSidebar(); buildHandles(); drawOverlays();
   };
 
   $('#btnExportCfg').onclick = exportConfig;

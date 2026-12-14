@@ -315,6 +315,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
     try {
       if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'PW_CACHE_TOTALS') {
+        if (!/^https:\/\/seller(?:-vn)?\.tiktok\.com\//.test(sender.url || '') || !Array.isArray(msg.changes)) return;
+        const updates = {};
+        for (const [id, value] of msg.changes) {
+          if (/^\d{15,22}$/.test(id) && (value === null || (Number.isSafeInteger(value) && value >= 0))) {
+            updates['pw_total_' + id] = { value, time: Date.now() };
+          }
+        }
+        await chrome.storage.session.set(updates);
+        sendResponse({ ok: true });
+        return;
+      }
 
       if (msg.type === 'PW_OPEN_PDF' || msg.type === 'PW_OPEN_PDF_IN_TAB') {
         const id = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);

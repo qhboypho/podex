@@ -13,6 +13,7 @@
       <div class="doc-meta">
         <span id="docName">Chưa có file PDF</span>
         <span id="docPages"></span>
+        <span id="incomeProgress" hidden role="status"></span>
       </div>
     </div>
     <div class="tb-center">
@@ -64,6 +65,7 @@
         <h2>Watermark</h2>
         <button id="sbClose" class="tb-btn" title="Đóng">×</button>
       </div>
+      <p id="configSaveStatus" class="sb-hint" role="status" aria-live="polite"></p>
       <label class="wm-switch layout-master-switch">
         <input type="checkbox" id="compactLayout">
         <span>Bật layout mới (tùy chỉnh phiếu)</span>
@@ -82,7 +84,48 @@
         <span>Máy in nhiệt - in đậm đen watermark</span>
       </label>
       <div id="qtyBadgeBox"></div>
+      <fieldset class="footer-message-settings">
+        <legend>Tổng nhóm sản phẩm</legend>
+        <label class="wm-switch"><input id="groupCountEnabled" type="checkbox"> Hiện số tổng trên phiếu đầu và cuối (tổng ≥ 3)</label>
+        <label for="groupCountFontSize">Cỡ chữ</label><input id="groupCountFontSize" type="number" min="8" max="120">
+        <div class="footer-position-fields">
+          <label>X (%) <input id="groupCountX" type="number" min="0" max="100"></label>
+          <label>Y (%) <input id="groupCountY" type="number" min="0" max="100"></label>
+        </div>
+        <p class="sb-hint">Chỉ sản phẩm đầu của mỗi đơn tham gia gom nhóm và cộng Qty, tách theo hãng/SKU/size. Sản phẩm sau vẫn in đầy đủ. Nhóm 1–2 cái không hiện số. Kéo Σ để đặt vị trí; X/Y tự lưu.</p>
+      </fieldset>
       <fieldset id="newLayoutOptions"><legend>Cấu hình layout mới</legend>
+      <label class="wm-switch"><input type="checkbox" id="showOrderTotal"> Hiện tổng tiền khách đặt</label>
+      <div id="orderTotalFields" class="money-fields" hidden>
+        <div class="footer-position-fields">
+          <label>Cỡ chữ (pt)<input id="orderTotalFontSize" type="number" min="4" max="120" placeholder="Tự động"></label>
+          <label>X (%)<input id="orderTotalX" type="number" min="0" max="100" step="0.1" placeholder="Tự động"></label>
+          <label>Y (%)<input id="orderTotalY" type="number" min="0" max="100" step="0.1" placeholder="Tự động"></label>
+        </div>
+        <p class="sb-hint">Kéo chấm xanh ₫ ở mép phải tổng tiền. Vị trí và cỡ chữ tự lưu cho mọi phiếu.</p>
+        <button class="tb-btn" id="resetOrderTotal" type="button">Đặt lại vị trí và cỡ chữ</button>
+      </div>
+      <p class="sb-hint" id="orderTotalStatus" role="status"></p>
+      <button class="tb-btn" type="button" id="refreshOrderTotals" hidden>Đọc lại từ TikTok Shop</button>
+      <label class="wm-switch"><input id="printProfit" type="checkbox"> In lãi trên phiếu giao khách</label>
+      <div id="profitFields" class="money-fields" hidden>
+        <div class="footer-position-fields">
+          <label>Cỡ chữ (pt)<input id="profitFontSize" type="number" min="4" max="120" placeholder="Tự động"></label>
+          <label>X (%)<input id="profitX" type="number" min="0" max="100" step="0.1" placeholder="Tự động"></label>
+          <label>Y (%)<input id="profitY" type="number" min="0" max="100" step="0.1" placeholder="Tự động"></label>
+        </div>
+        <p class="sb-hint">Kéo chấm tím ₫ ở mép phải số lãi. Vị trí và cỡ chữ tự lưu cho mọi phiếu.</p>
+        <button class="tb-btn" id="resetProfit" type="button">Đặt lại vị trí và cỡ chữ</button>
+      </div>
+      <div class="sb-hint" id="profitStatus" role="status"></div>
+      <button class="tb-btn" type="button" id="editCosts">Giá gốc & ghép SKU</button>
+      <button class="tb-btn" type="button" id="syncCosts">Đồng bộ giá gốc</button>
+      <div class="sb-hint" id="costSyncStatus" role="status"></div>
+      <button class="tb-btn" type="button" id="readIncome">Đọc thu nhập hàng loạt</button>
+      <button class="tb-btn" type="button" id="stopIncome" hidden>Dừng</button>
+      <div class="sb-hint" id="incomeStatus" role="status"></div>
+      <p class="sb-hint">≈ là lãi ước tính. Giữ đăng nhập TikTok Shop để tự quét khi bật in lãi.</p>
+
       <div id="sideShopSettings"></div>
       <p class="sb-hint">Mặc định hai mép lấy tên Người gửi, đọc từ trên xuống dưới. Để trống nội dung để dùng tên shop; tắt từng mép để giữ mã vận đơn gốc.</p>
       <label class="wm-switch" title="Bật/tắt riêng chữ tên shop; trạng thái được lưu cùng cấu hình watermark">
@@ -104,6 +147,29 @@
           <label>Rộng (%) <input id="footerMessageWidth" type="number" min="10" max="95"></label>
         </div>
         <p class="sb-hint">Vị trí trong vùng trống phía trên tên shop. Chữ tự thu nhỏ khi thiếu chỗ; cỡ chữ đã lưu không đổi.</p>
+        <fieldset class="footer-frame-settings">
+          <legend>Khung quanh lời nhắn</legend>
+          <label for="footerFrameStyle">Kiểu khung</label>
+          <select id="footerFrameStyle">
+            <option value="none">Không có</option>
+            <option value="solid">Nét liền</option>
+            <option value="dashed">Nét đứt</option>
+            <option value="dotted">Nét chấm</option>
+            <option value="pattern">Lặp biểu tượng / chữ</option>
+          </select>
+          <div id="footerFrameOptions" hidden>
+            <div class="footer-position-fields">
+              <label id="footerFrameStrokeOptions">Dày nét (pt) <input id="footerFrameThickness" type="number" min="0.25" max="5" step="0.25"></label>
+              <label>Độ đậm (%) <input id="footerFrameOpacity" type="number" min="10" max="100" step="5"></label>
+              <label>Hở chữ (pt) <input id="footerFramePadding" type="number" min="0" max="12" step="0.5"></label>
+            </div>
+            <div id="footerFramePatternOptions" hidden>
+              <label for="footerFrameText">Biểu tượng hoặc chữ lặp</label>
+              <input id="footerFrameText" type="text" maxlength="24" placeholder="★">
+              <label>Cỡ chữ lặp (pt) <input id="footerFrameSize" type="number" min="3" max="20"></label>
+            </div>
+          </div>
+        </fieldset>
       </div>
       </fieldset>
       <div id="sizeBadgeBox"></div>
@@ -130,12 +196,32 @@
   <input type="file" id="cfgFileInput" accept=".json,application/json" hidden>
   <style id="pageStyle"></style>
 
+      <dialog id="costDialog">
+        <h2>Giá gốc & ghép SKU</h2>
+        <p>Chọn một lần cho mỗi tên và phân loại, dùng chung các size. Gợi ý cần được chọn mới áp dụng.</p>
+        <div id="costPairs"></div>
+        <details><summary id="catalogSummary">Bảng giá</summary>
+          <p>Sửa giá gốc trên <a href="https://qh-spnote.pages.dev/" target="_blank" rel="noopener noreferrer">SPNote</a>.
+          Giá điều chỉnh được ưu tiên. Giá nhập tay ở đây chỉ dùng đến lần đồng bộ thành công tiếp theo.</p>
+          <textarea id="catalogText" rows="8" aria-label="Tên, loại, đơn giá cách nhau bằng tab"></textarea>
+          <button type="button" id="applyCatalog">Xem bảng giá mới</button>
+        </details>
+        <p id="costError" role="alert"></p>
+        <footer><button type="button" id="cancelCosts" class="tb-btn">Huỷ</button>
+        <button type="button" id="saveCosts" class="tb-btn primary">Lưu giá gốc và ghép SKU</button></footer>
+      </dialog>
   <script src="../pdfjs/pdf.min.js"></script>
   <script src="../pdfjs/pdf-lib.min.js"></script>
   <script src="../archive.js"></script>
   <script src="compact-layout.js"></script>
   <script src="pdf-metadata.js"></script>
+  <script src="group-counts.js"></script>
   <script src="watermark-editor.js"></script>
+  <script src="config-store.js"></script>
+  <script src="pdf-loader.js"></script>
+  <script src="money-label.js"></script>
+  <script src="profit.js"></script>
+  <script src="income.js"></script>
   <script src="viewer.js"></script>
 </body>
 </html>

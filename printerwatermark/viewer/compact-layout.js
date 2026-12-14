@@ -12,7 +12,7 @@ const PWCompactLayout = (() => {
     return match ? match[1].replace(/\s+/g, ' ').trim() : '';
   }
 
-  function customerMessage(items) {
+  function textRows(items) {
     const rows = [];
     for (const it of items.filter(it => it.str && it.transform)) {
       const y = it.transform[5];
@@ -21,24 +21,67 @@ const PWCompactLayout = (() => {
       row.items.push(it);
     }
     rows.sort((a, b) => b.y - a.y);
-    let found = false;
-    const message = [];
-    for (const row of rows) {
-      const text = row.items.sort((a, b) => a.transform[4] - b.transform[4]).map(it => it.str).join(' ').replace(/\s+/g, ' ').trim();
-      const match = text.match(/customer\s*message\s*[:：]\s*(.*)/i);
-      if (match) { found = true; if (match[1]) message.push(match[1]); continue; }
-      if (!found) continue;
-      if (/order\s*id|qty\s*total|product\s*name|seller\s*sku|in\s*transit|tik\s*tok/i.test(text)) break;
-      if (text) message.push(text);
-    }
-    return message.join(' ').trim();
+    return rows.map(row => row.items.sort((a, b) => a.transform[4] - b.transform[4])
+      .map(it => it.str).join(' ').replace(/\s+/g, ' ').trim());
   }
 
-  function messageLines(message) {
+  function isTotalsOnlyPage(items, orderId, expectedQty) {
+    // Trang chốt đơn chỉ được bỏ khi bảng rỗng và tổng khớp các dòng đã thấy.
+    let hasHeader = false, hasTotal = false, hasOrder = false;
+    for (const text of textRows(items)) {
+      const line = text.toLowerCase().replace(/\s+/g, '');
+      if (!line) continue;
+      if (line === 'productnameskusellerskuqty') {
+        hasHeader = true;
+        continue;
+      }
+      const total = line.match(/^qtytotal[:：]?(\d+)$/);
+      if (total && Number(total[1]) === expectedQty) {
+        hasTotal = true;
+        continue;
+      }
+      const order = line.match(/^(?:tiktok(?:shop|\.)?)?orderid[:：#]?(\d{8,25})$/);
+      if (order && order[1] === orderId) {
+        hasOrder = true;
+        continue;
+      }
+      if (/^(?:tiktok(?:shop|\.)?|intransitby[:：]?\d{1,2}[/.-]\d{1,2}[/.-]\d{4}\d{1,2}:\d{2})$/.test(line)) continue;
+      return false;
+    }
+    return hasHeader && hasTotal && hasOrder;
+  }
+
+  function orderNotes(items) {
+    const labels = { customermessage: 'Customer Message', buyermessage: 'Buyer Message', sellernote: 'Seller Note' };
+    const notes = [];
+    let note;
+    const footer = /\border\s*id\s*[:#]?\s*\d|\bqty\s*total\b|\bproduct\s*name\b|\bseller\s*sku\b|\bin\s*transit\s*by\b|^tik\s*tok\s*shop\b/i;
+    for (const text of textRows(items)) {
+      const parts = text.split(/\b(customer\s*message|buyer\s*message|seller\s*note)\s*(?:[:：]\s*|$)/i);
+      for (let i = 0; i < parts.length; i += 2) {
+        const end = parts[i].search(footer);
+        const content = (end < 0 ? parts[i] : parts[i].slice(0, end)).trim();
+        if (note && content) note.text = [note.text, content].filter(Boolean).join(' ');
+        if (end >= 0) note = null;
+        if (parts[i + 1]) {
+          const label = labels[parts[i + 1].toLowerCase().replace(/\s/g, '')];
+          note = { label, text: '' };
+          notes.push(note);
+        }
+      }
+    }
+    return notes.filter(note => note.text);
+  }
+
+  function customerMessage(items) {
+    return orderNotes(items).filter(note => note.label === 'Customer Message').map(note => note.text).join(' ');
+  }
+
+  function messageLines(message, label = 'Customer Message') {
     if (!message) return [];
     const lines = [];
     let line = '';
-    for (const word of ('Customer Message: ' + message).split(/\s+/)) {
+    for (const word of (label + ': ' + message).split(/\s+/)) {
       if (line && (line + ' ' + word).length > 58) { lines.push(line); line = ''; }
       if (word.length > 58) {
         if (line) { lines.push(line); line = ''; }
@@ -116,10 +159,15 @@ const PWCompactLayout = (() => {
     const scale = .94, margin = W * .03, headerScaleY = scale * .72;
     const shipBottom = margin + headerEnd * headerScaleY + (shipEnd - headerEnd) * scale;
     const rowHeight = H * (products.length > 1 ? .072 : .10);
-    const message = info.customerMessage === undefined ? customerMessage(items) : info.customerMessage;
-    const messageRows = messageLines(message);
-    const footerY = shipBottom + H * .075 + rowHeight * products.length + messageRows.length * H * .024;
-    if (footerY > H * .9) return null;
+    const notes = info.orderNotes ?? (info.customerMessage === undefined
+      ? orderNotes(items) : [{ label: 'Customer Message', text: info.customerMessage }]);
+    const messageRows = notes.flatMap(note => messageLines(note.text, note.label));
+    const metadataBottom = shipBottom + H * .075 + rowHeight * products.length;
+    if (metadataBottom >= H * .9) return null;
+    // Ghi chú dài vẫn ở cùng tem. Giữ lại vùng trống để lời nhắn và viền tự co.
+    const noteLimit = Math.max(H * .88, (metadataBottom + H * .9) / 2);
+    const noteLineHeight = Math.min(H * .024, (noteLimit - metadataBottom) / Math.max(1, messageRows.length));
+    const footerY = metadataBottom + messageRows.length * noteLineHeight;
     const order = text.match(/order\s*id\s*[:#]?\s*(\d{8,25})/i);
     const weight = text.match(/\d+(?:[.,]\d+)?\s*kg\b/i);
     const size = info.sizeText || '—';
@@ -139,7 +187,7 @@ const PWCompactLayout = (() => {
     }
     return { W, H, scale, margin, headerScaleY, headerEnd, shipEnd, shipBottom, footerY,
       sender: senderName(items), sideBands,
-      product: table.productName, variant, size, qty: Number(table.qtyText), routing, products, rowHeight, messageRows,
+      product: table.productName, variant, size, qty: Number(table.qtyText), routing, products, rowHeight, messageRows, noteLineHeight,
       order: order ? order[1] : '', weight: weight ? weight[0] : '' };
   }
 
@@ -231,8 +279,8 @@ const PWCompactLayout = (() => {
     ctx.font = `${W * .022}px Arial`; ctx.textAlign = 'left';
     const metadataY = bottom + H * .0175;
     ctx.fillText([l.order && ('Order ID: ' + l.order), l.weight].filter(Boolean).join(' · '), m + W * .012, metadataY, right - m - W * .024);
-    ctx.font = `${W * .024}px Arial`;
-    (l.messageRows || []).forEach((line, i) => ctx.fillText(line, m + W * .012, metadataY + H * .024 * (i + 1), right - m - W * .024));
+    ctx.font = `${Math.min(W * .024, l.noteLineHeight * .86)}px Arial`;
+    (l.messageRows || []).forEach((line, i) => ctx.fillText(line, m + W * .012, metadataY + l.noteLineHeight * (i + 1), right - m - W * .024));
   }
 
   function enlargeShippingQr(ctx, source, l) {
@@ -277,5 +325,5 @@ const PWCompactLayout = (() => {
     ctx.restore();
     return { gain: qrSize / (side * l.scale), side: qrSize };
   }
-  return { plan, draw, mapPoint, twoLines, productRows, describeRow, customerMessage, messageLines, senderName, drawSideNames };
+  return { plan, draw, mapPoint, twoLines, productRows, describeRow, orderNotes, isTotalsOnlyPage, customerMessage, messageLines, senderName, drawSideNames };
 })();

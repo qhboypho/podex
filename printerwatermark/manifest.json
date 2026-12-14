@@ -10,6 +10,11 @@
   },
   "content_scripts": [
     {
+      "matches": ["https://seller-vn.tiktok.com/*", "https://seller.tiktok.com/*"],
+      "js": ["seller-totals.js"],
+      "run_at": "document_idle"
+    },
+    {
       "matches": ["http://*/*", "https://*/*"],
       "js": ["content.js"],
       "run_at": "document_start",

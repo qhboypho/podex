@@ -30,3 +30,17 @@ test('left/center/right alignment and edge positions stay inside safe footer bou
     assert(layout.y >= base.top); assert(layout.y + layout.height <= base.bottom + .001);
   }
 });
+test('border hugs the rendered lines and fits even in a short footer at either edge', () => {
+  const frame = { style: 'solid', thickness: 3, padding: 5, opacity: 100 };
+  for (const [align, x] of [['left', 0], ['center', 50], ['right', 100]]) {
+    const short = context.fitFooterMessage(canvas, { ...base, text: 'Một dòng', align, x, frame });
+    assert(short.frame.width < 300, 'A short message should not use the full wrap width');
+    const tight = context.fitFooterMessage(canvas, { ...base, align, x, top: 1100, frame });
+    assert(tight.size < base.requestedSize * base.scale);
+    assert(tight.frame.left >= 22.5 - .001);
+    assert(tight.frame.left + tight.frame.width <= 877.5 + .001);
+    assert(tight.frame.top >= 1100 - .001);
+    assert(tight.frame.top + tight.frame.height <= 1200 + .001);
+    assert(tight.lines.join(' ').includes('đừng đánh rá 1 sao'));
+  }
+});
