@@ -44,6 +44,30 @@ const { pathToFileURL } = require('node:url');
         return [amounts,p.profit];
       });
       assert.deepEqual(output,[['20.697'],null]);
+      if (size === 'XL') {
+        const profits = await page.evaluate(async () => {
+          const first = pages[0];
+          first.compactProducts[1].variant = 'Đen';
+          pages.push({...first,orderId:'def',compactProducts:[first.compactProducts[1]]});
+          PWProfit.refresh(new Map([['abc',{value:180697}],['def',{value:120000}]]));
+          const values = () => pages.map(p => p.profit);
+          const toggle = document.querySelector('#deductAds');
+          const input = document.querySelector('#adsPerOrder');
+          const before = values();
+          toggle.click();
+          input.value = '25.000';
+          input.dispatchEvent(new Event('input'));
+          const after = values();
+          PWProfit.refresh();
+          const again = values();
+          toggle.click();
+          const restored = values();
+          pages.pop();
+          await configStore.flush();
+          return [before,after,again,restored];
+        });
+        assert.deepEqual(profits,[[20697,60000],[-4303,35000],[-4303,35000],[20697,60000]]);
+      }
       if (size === 'M') await page.reload();
     }
     await page.evaluate(() => {
@@ -92,6 +116,7 @@ const { pathToFileURL } = require('node:url');
     await page.reload();
     await page.waitForFunction(()=>!!document.querySelector('#resetProfit').onclick);
     assert.deepEqual(await page.evaluate(()=>[cfg.profitFontSize,cfg.profitX,cfg.profitY]),[16,75,60]);
+    assert.deepEqual(await page.evaluate(()=>[cfg.deductAds,cfg.adsPerOrder]),[false,25000]);
     assert.deepEqual(await page.evaluate(()=>[cfg.orderTotalFontSize,cfg.orderTotalX,cfg.orderTotalY]),[12,70,30]);
     assert.deepEqual(await page.evaluate(()=>{
       document.querySelector('#resetOrderTotal').click();
@@ -101,6 +126,37 @@ const { pathToFileURL } = require('node:url');
       document.querySelector('#resetProfit').click();
       return [cfg.profitFontSize,cfg.profitX,cfg.profitY];
     }),[null,null,null]);
+    async function openPrices(size) {
+      await page.waitForFunction(() => !!document.querySelector('#editCosts').onclick);
+      await page.evaluate(size => {
+        pages = [{hasShippingLayout:true,orderId:'test',compactProducts:[
+          {product:'Áo B',variant:'Mới',size,qty:2},
+          {product:'Áo B',variant:'Đen',size,qty:1}
+        ]}];
+        PWProfit.refresh(new Map([['test',{value:300000}]]));
+        document.querySelector('#editCosts').click();
+      }, size);
+      await page.waitForSelector('#costDialog[open]');
+    }
+    await openPrices('S');
+    const inputs = page.locator('#costPairs input');
+    await inputs.first().fill('85.00');
+    await page.click('#saveCosts');
+    await page.waitForSelector('#costError:not(:empty)');
+    await inputs.first().fill('85.000');
+    await inputs.last().fill('70000');
+    await page.click('#saveCosts');
+    await page.waitForSelector('#costDialog',{state:'hidden'});
+    assert.equal(await page.evaluate(()=>pages[0].profit),60000);
+    await page.evaluate(()=>chrome.storage.local.set({pwNganSync:{time:Date.now()+1000,rows:[['Áo B','Đen',65000]]}}));
+    await page.reload();
+    await openPrices('XL');
+    assert.equal(await inputs.first().inputValue(),'85.000');
+    assert.equal(await page.evaluate(()=>pages[0].profit),60000);
+    await inputs.last().fill('');
+    await page.click('#saveCosts');
+    await page.waitForSelector('#costDialog',{state:'hidden'});
+    assert.equal(await page.evaluate(()=>pages[0].profit),65000);
     assert.deepEqual(errors,[]);
     console.log('PASS: remembered mapping, changed size, two SKUs, quantity, missing price, estimated profit');
   } finally { await browser.close(); }

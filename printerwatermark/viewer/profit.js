@@ -6,6 +6,7 @@ const PWProfit = (() => {
   const money = n => n.toLocaleString('vi-VN');
   let catalog = [], aliases = {}, incomes = new Map(), draft, choices, ready;
   let syncing, lastSync = 0, openedCatalog;
+  let localCosts = {}, edits;
   const api = 'https://qh-spnote.pages.dev/api/';
   async function readSpnote(path, signal) {
     const response = await fetch(api + path, {
@@ -77,21 +78,31 @@ const PWProfit = (() => {
       throw Error('Kiểm tra tên và phân loại bị trùng hoặc thiếu. Giá gốc phải là số nguyên dương.');
     return rows;
   }
+  function parseAmount(text) {
+    const amount = text?.trim().replace(/\s*[₫đ]$/, '');
+    return /^(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,3}(?:\.\d{3})+)$/.test(amount) ? Number(amount.replace(/[.,]/g,'')) : NaN;
+  }
   function parse(text) {
     return validate(text.trim().split(/\r?\n/).map(line => {
       const row = line.split('\t').map(v => v.trim());
-      const amount = row[2]?.replace(/\s*[₫đ]$/, '');
-      row[2] = /^(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,3}(?:\.\d{3})+)$/.test(amount) ? Number(amount.replace(/[.,]/g,'')) : NaN;
+      row[2] = parseAmount(row[2]);
       return row;
     }));
   }
-  function profit(products, income, prices, dictionary) {
+  function adsAmount() {
+    return Number.isSafeInteger(cfg.adsPerOrder) && cfg.adsPerOrder >= 0 ? cfg.adsPerOrder : 0;
+  }
+  function unitCost(item, prices, dictionary) {
+    const own = localCosts[source(item)];
+    return Number.isSafeInteger(own) && own > 0 ? own : prices.get(resolveSku(item, prices, dictionary))?.[2];
+  }
+  function profit(products, income, prices, dictionary, ads = 0) {
     if (!products?.length || !Number.isSafeInteger(income?.value) || income.conflict) return null;
-    let value = income.value;
+    let value = income.value - ads;
     for (const p of products) {
-      const row = prices.get(resolveSku(p, prices, dictionary));
-      if (!row || !Number.isSafeInteger(p.qty) || p.qty <= 0) return null;
-      value -= row[2] * p.qty;
+      const cost = unitCost(p, prices, dictionary);
+      if (!cost || !Number.isSafeInteger(p.qty) || p.qty <= 0) return null;
+      value -= cost * p.qty;
     }
     return Number.isSafeInteger(value) ? value : null;
   }
@@ -107,21 +118,27 @@ const PWProfit = (() => {
       p.profit = null;
       if (!p.hasShippingLayout || !p.orderId) continue;
       total++;
-      if (p.compactProducts?.some(item => !prices.has(resolveSku(item, prices, aliases)))) unmatched++;
+      if (p.compactProducts?.some(item => !unitCost(item, prices, aliases))) unmatched++;
       if (repeated.has(p.orderId)) continue;
       const income = incomes.get(p.orderId);
-      p.profit = profit(p.compactProducts, income, prices, aliases);
+      p.profit = profit(p.compactProducts, income, prices, aliases, cfg.deductAds ? adsAmount() : 0);
       if (p.profit !== null) {
         p.estimatedProfit = !income.settled;
         count++;
       }
     }
-    $('#profitStatus').textContent = !catalog.length ? 'Chưa tải được bảng giá gốc.' :
+    $('#profitStatus').textContent = !catalog.length && !Object.keys(localCosts).length ? 'Chưa tải được bảng giá gốc.' :
       'Đã tính lãi ' + count + '/' + total + ' phiếu' + (unmatched ? ' · ' + unmatched + ' phiếu cần ghép SKU' : '');
   }
   const label = createMoneyLabel('profit', 'printProfit', 'tiền lãi', .74, .025, .19,
     p => money(p.profit));
-  const { draw, updateHandle, syncFields } = label;
+  const { draw, updateHandle } = label;
+  function syncFields() {
+    label.syncFields();
+    $('#deductAds').checked = !!cfg.deductAds;
+    $('#adsFields').hidden = !cfg.deductAds;
+    $('#adsPerOrder').value = adsAmount() ? money(adsAmount()) : '';
+  }
   function render() {
     const pairs = $('#costPairs');
     pairs.replaceChildren();
@@ -131,7 +148,8 @@ const PWProfit = (() => {
     if (!unique.size) pairs.textContent = 'Mở PDF có sản phẩm để ghép SKU.';
     const prices = index(draft);
     for (const [id, item] of unique) {
-      const label = document.createElement('label');
+      const label = document.createElement('div');
+      label.className = 'cost-pair';
       label.textContent = [item.product, item.variant].filter(Boolean).join(' · ');
       const select = document.createElement('select');
       select.add(new Option('Chưa ghép', ''));
@@ -142,17 +160,40 @@ const PWProfit = (() => {
       select.value = resolveSku(item, prices, choices);
       if (select.selectedIndex < 0) select.selectedIndex = 0;
       select.onchange = () => { choices[id] = select.value; };
-      label.append(select);
+      select.setAttribute('aria-label', 'Ghép SKU · ' + label.textContent);
+      const input = document.createElement('input');
+      input.inputMode = 'numeric';
+      input.placeholder = 'Giá riêng (đ)';
+      input.setAttribute('aria-label', 'Giá riêng · ' + label.textContent);
+      input.value = edits.get(id) ?? (localCosts[id] ? money(localCosts[id]) : '');
+      select.disabled = !!input.value.trim();
+      input.oninput = () => {
+        edits.set(id, input.value.trim());
+        select.disabled = !!input.value.trim();
+        input.setCustomValidity('');
+      };
+      input.onblur = () => {
+        const value = parseAmount(input.value);
+        if (Number.isSafeInteger(value) && value > 0) input.value = money(value);
+      };
+      const name = document.createElement('span');
+      name.textContent = label.textContent;
+      label.replaceChildren(name, select, input);
       pairs.append(label);
     }
   }
   function init() {
     const dialog = $('#costDialog');
-    ready = chrome.storage.local.get({ pwCosts: null, pwNganCosts: null, pwNganSync: null }).then(async ({ pwCosts, pwNganCosts, pwNganSync }) => {
+    ready = chrome.storage.local.get({ pwCosts: null, pwNganCosts: null, pwNganSync: null, pwProductCosts: {} }).then(async ({ pwCosts, pwNganCosts, pwNganSync, pwProductCosts }) => {
+      localCosts = pwProductCosts || {};
       const synced = pwNganSync && pwNganSync.time >= (pwNganCosts?.time || 0);
       lastSync = synced ? pwNganSync.time : 0;
       aliases = pwNganCosts?.aliases || {};
-      catalog = validate((synced ? pwNganSync.rows : pwNganCosts?.rows) ?? await (await fetch('../ngan.local.json')).json());
+      try {
+        catalog = validate((synced ? pwNganSync.rows : pwNganCosts?.rows) ?? await (await fetch('../ngan.local.json')).json());
+      } catch {
+        catalog = [];
+      }
       if (lastSync) $('#costSyncStatus').textContent = 'Đồng bộ lần cuối · ' + new Date(lastSync).toLocaleString('vi-VN');
       const prices = index(catalog);
       // Giữ nguyên bảng Master và từ điển cũ, chỉ kế thừa các cặp còn tồn tại.
@@ -166,6 +207,34 @@ const PWProfit = (() => {
       if (cfg.printProfit && cfg.compactLayout && pages.length && !document.hidden && !dialog.open) syncCosts();
     }, 300000);
     label.init();
+    function applyAds() {
+      saveCfg();
+      refresh();
+      scheduleRedraw();
+    }
+    $('#deductAds').onchange = e => {
+      cfg.deductAds = e.target.checked;
+      syncFields();
+      applyAds();
+    };
+    const adsInput = $('#adsPerOrder');
+    adsInput.oninput = () => {
+      const raw = adsInput.value.trim();
+      const amount = Number(raw.replace(/[.,]/g, ''));
+      if ((raw && !/^(?:\d+|\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3})+)$/.test(raw)) || !Number.isSafeInteger(amount)) {
+        adsInput.setCustomValidity('Nhập số tiền nguyên không âm, ví dụ 15.000.');
+        adsInput.reportValidity();
+        return;
+      }
+      adsInput.setCustomValidity('');
+      cfg.adsPerOrder = amount;
+      applyAds();
+    };
+    adsInput.onblur = () => {
+      if (!adsInput.validity.valid) toast('Chi phí không hợp lệ. Giữ mức ' + money(adsAmount()) + ' ₫ mỗi đơn.');
+      adsInput.setCustomValidity('');
+      syncFields();
+    };
     $('#printProfit').onchange = async e => {
       cfg.printProfit = e.target.checked;
       syncFields();
@@ -181,6 +250,7 @@ const PWProfit = (() => {
       openedCatalog = catalog;
       draft = catalog;
       choices = { ...aliases };
+      edits = new Map();
       $('#catalogText').value = draft.map(r => r.join('\t')).join('\n');
       $('#catalogSummary').parentElement.open = !catalog.length;
       $('#costError').textContent = '';
@@ -195,14 +265,35 @@ const PWProfit = (() => {
     $('#saveCosts').onclick = async () => {
       try {
         if (openedCatalog !== catalog) throw Error('Giá vừa cập nhật. Đóng rồi mở lại bảng để ghép SKU.');
-        const rows = parse($('#catalogText').value);
+        const text = $('#catalogText').value;
+        const rows = !catalog.length && !text.trim() ? [] : parse(text);
         if (JSON.stringify(rows) !== JSON.stringify(draft)) {
           draft = rows;
           render();
           throw Error('Bảng giá đã đổi. Kiểm tra ghép SKU rồi lưu lại.');
         }
         const manual = JSON.stringify(rows) !== JSON.stringify(catalog);
-        await chrome.storage.local.set({ pwNganCosts: { rows, aliases: choices, time: manual ? Date.now() : lastSync || Date.now() } });
+        const changes = {};
+        if (edits.size) {
+          const { pwProductCosts } = await chrome.storage.local.get({ pwProductCosts: {} });
+          const next = { ...pwProductCosts };
+          for (const [id, raw] of edits) {
+            if (!raw) { delete next[id]; continue; }
+            const value = parseAmount(raw);
+            if (!Number.isSafeInteger(value) || value <= 0) {
+              const field = [...dialog.querySelectorAll('#costPairs input')].find(el => el.value.trim() === raw);
+              field?.focus();
+              field?.setCustomValidity('Nhập giá nguyên dương, ví dụ 85.000.');
+              field?.reportValidity();
+              throw Error('Giá riêng phải là số nguyên dương.');
+            }
+            next[id] = value;
+          }
+          changes.pwProductCosts = next;
+        }
+        if (rows.length) changes.pwNganCosts = { rows, aliases: choices, time: manual ? Date.now() : lastSync || Date.now() };
+        await chrome.storage.local.set(changes);
+        localCosts = changes.pwProductCosts ?? localCosts;
         if (manual) {
           lastSync = 0;
           $('#costSyncStatus').textContent = 'Lần đồng bộ tiếp theo sẽ thay giá nhập tay bằng giá từ SPNote.';

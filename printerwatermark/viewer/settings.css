@@ -75,6 +75,10 @@
 #sidebar .option-block .footer-position-fields {margin-top:14px}
 #sidebar .money-fields {margin:2px 0 10px;padding:10px 12px}
 #sidebar .money-fields .footer-position-fields {margin-top:0}
+#sidebar .ads-toggle {border-top:1px solid var(--line);margin-top:6px;padding-bottom:2px;font-size:13px}
+#adsFields:not([hidden]) {display:grid;align-items:center;grid-template-columns:1fr 42%;gap:8px;margin:10px 0 3px}
+#adsFields .sb-hint {grid-column:1/-1}
+#sidebar #adsPerOrder {text-align:right}
 #sidebar #refreshOrderTotals {margin-bottom:6px}
 #sidebar .footer-position-fields:has(>#footerFrameStrokeOptions[hidden]) {grid-template-columns:1fr 1fr}
 #sidebar :is(#orderTotalStatus,#profitStatus,#incomeStatus,#costSyncStatus) {margin:6px 0}

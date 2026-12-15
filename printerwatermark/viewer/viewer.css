@@ -574,8 +574,14 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 #costDialog::backdrop { background:#14233766; }
 #costDialog h2 { font-size:18px; margin:0; }
 #costDialog p { margin:10px 0; }
-#costPairs label { display:grid; grid-template-columns:1fr 1fr; gap:12px; padding:10px 0; border-top:1px solid #dde4ed; align-items:center; overflow-wrap:anywhere; }
-#costPairs select, #catalogText { width:100%; min-width:0; border:1px solid #bbc8da; border-radius:5px; padding:7px; }
+.cost-pair { display:grid; grid-template-columns:1.3fr 1fr 120px; gap:10px; padding:10px 0; border-top:1px solid #dde4ed; align-items:center; overflow-wrap:anywhere; }
+#costPairs select, #costPairs input, #catalogText { box-sizing:border-box; width:100%; min-width:0; border:1px solid #bbc8da; border-radius:5px; padding:7px; }
+#costPairs input { text-align:right; font-variant-numeric:tabular-nums; }
+#costPairs input:not(:placeholder-shown) { border-color:#2563eb; background:#eff6ff; font-weight:600; }
+@media (max-width:720px) {
+  .cost-pair { grid-template-columns:minmax(0,1fr) 110px; }
+  .cost-pair span { grid-column:1 / -1; }
+}
 #costDialog summary { cursor:pointer; font-weight:bold; padding:8px 0; }
 #costDialog footer { display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap; position:sticky; bottom:0; background:white; padding:10px 0; }
 #costError { color:#ac2020; }

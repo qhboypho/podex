@@ -6,6 +6,7 @@
   <title>Watermark In Đơn Hàng</title>
   <link rel="stylesheet" href="viewer.css">
   <link rel="stylesheet" href="settings.css" media="screen">
+  <link rel="stylesheet" href="../updates.css" media="screen">
 </head>
 <body>
   <header id="toolbar">
@@ -124,6 +125,12 @@
               </div>
               <p class="sb-hint">Kéo chấm tím ₫ ở mép phải số lãi. Vị trí và cỡ chữ tự lưu cho mọi phiếu.</p>
               <button class="tb-btn" id="resetProfit" type="button">Đặt lại vị trí và cỡ chữ</button>
+              <label class="wm-switch ads-toggle"><input type="checkbox" id="deductAds"><span>Trừ chi phí quảng cáo</span></label>
+              <div id="adsFields" hidden>
+                <label for="adsPerOrder">Chi phí mỗi đơn (₫)</label>
+                <input id="adsPerOrder" type="text" inputmode="numeric" placeholder="0" aria-describedby="adsHint">
+                <p id="adsHint" class="sb-hint">Trừ một lần mỗi đơn, kể cả đơn nhiều sản phẩm.</p>
+              </div>
             </div>
             <div class="sb-hint" id="profitStatus" role="status"></div>
             <h3>Giá gốc và thu nhập</h3>
@@ -190,6 +197,7 @@
           <div id="layerList"></div>
           <p class="sb-hint">Kéo các chấm tròn trên phiếu xem trước để chỉnh vị trí.</p>
         </section>
+        <div id="pwUpdates"></div>
       </div>
       <div class="sb-actions row-io">
         <button id="btnImportCfg" class="tb-btn" title="Nhập cài đặt từ file JSON"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>Nhập</button>
@@ -209,11 +217,11 @@
 
       <dialog id="costDialog">
         <h2>Giá gốc & ghép SKU</h2>
-        <p>Chọn một lần cho mỗi tên và phân loại, dùng chung các size. Gợi ý cần được chọn mới áp dụng.</p>
+        <p>Ghép SKU hoặc nhập <strong>giá riêng</strong> cho một sản phẩm, dùng chung các size. Giá riêng được ưu tiên và giữ lại khi đồng bộ SPNote. Xoá giá riêng để dùng lại giá ghép.</p>
         <div id="costPairs"></div>
         <details><summary id="catalogSummary">Bảng giá</summary>
           <p>Sửa giá gốc trên <a href="https://qh-spnote.pages.dev/" target="_blank" rel="noopener noreferrer">SPNote</a>.
-          Giá điều chỉnh được ưu tiên. Giá nhập tay ở đây chỉ dùng đến lần đồng bộ thành công tiếp theo.</p>
+          Thay đổi trong ô bảng giá bên dưới chỉ dùng đến lần đồng bộ thành công tiếp theo.</p>
           <textarea id="catalogText" rows="8" aria-label="Tên, loại, đơn giá cách nhau bằng tab"></textarea>
           <button type="button" id="applyCatalog">Xem bảng giá mới</button>
         </details>
@@ -234,5 +242,6 @@
   <script src="profit.js"></script>
   <script src="income.js"></script>
   <script src="viewer.js"></script>
+  <script src="../updates.js"></script>
 </body>
 </html>

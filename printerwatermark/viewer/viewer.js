@@ -60,6 +60,8 @@ function defaultCfg() {
     orderTotalX: null,
     orderTotalY: null,
     profitFontSize: null,
+    deductAds: false,
+    adsPerOrder: 0,
     profitX: null,
     profitY: null,
     footerMessageEnabled: true,
@@ -390,6 +392,7 @@ function importConfigFile(file) {
         if (printRoot) printRoot.remove();
       }
       cfg = merged;
+      PWProfit.refresh();
       if (!await saveCfg(true)) throw new Error('Không lưu được cấu hình vừa nhập');
       renderSidebar();
       if (layoutChanged && pdfDoc) await renderAllPages();
@@ -2437,6 +2440,7 @@ function wireEvents() {
   $('#resetAll').onclick = () => {
     if (!confirm('Đặt lại toàn bộ cài đặt phiếu in và xóa các lớp watermark đã tạo?')) return;
     cfg = defaultCfg();
+    PWProfit.refresh();
     saveCfg(true); renderSidebar(); buildHandles(); drawOverlays();
   };
 

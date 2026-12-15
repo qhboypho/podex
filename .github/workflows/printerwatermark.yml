@@ -1,0 +1,25 @@
+name: Release printerwatermark
+on:
+  push:
+    tags: ['printerwatermark-v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Package extension and publish
+        working-directory: printerwatermark
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -r .version manifest.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          [[ "$GITHUB_REF_NAME" == "printerwatermark-v$version" ]] || exit 1
+          file="printerwatermark-$version.zip"
+          zip -q -MM "$file" manifest.json archive.js background.js carriers.js content.js seller-totals.js updates.js updates.css icons/*.png pdfjs/*.js viewer/*.{html,css,js} popup/*.{html,js} history/*.{html,css,js}
+          unzip -tq "$file"
+          gh release create "$GITHUB_REF_NAME" "$file" --verify-tag --latest=false --title "Watermark In Đơn Hàng $version" --notes "Tải $file. Giải nén vào thư mục tiện ích hiện tại rồi bấm Tải lại trong chrome://extensions. Không gỡ tiện ích."
