@@ -1,0 +1,37 @@
+name: Release printerwatermark
+on:
+  push:
+    tags: ['printerwatermark-v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing printerwatermark release tag
+        required: true
+        type: string
+permissions:
+  contents: write
+jobs:
+  release:
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: Validate release tag
+        run: '[[ "$RELEASE_TAG" =~ ^printerwatermark-v[0-9]+\.[0-9]+\.[0-9]+$ ]]'
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          persist-credentials: false
+      - name: Package extension and publish
+        working-directory: printerwatermark
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -r .version manifest.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          [[ "$RELEASE_TAG" == "printerwatermark-v$version" ]] || exit 1
+          file="printerwatermark-$version.zip"
+          zip -q -MM "$file" manifest.json archive.js background.js carriers.js content.js seller-totals.js updates.js updates.css icons/*.png pdfjs/*.js viewer/*.{html,css,js} popup/*.{html,js} history/*.{html,css,js}
+          unzip -tq "$file"
+          gh release create "$RELEASE_TAG" "$file" --verify-tag --latest=false --title "Watermark In Đơn Hàng $version" --notes "Tải $file. Giải nén vào thư mục tiện ích hiện tại rồi bấm Tải lại trong chrome://extensions. Không gỡ tiện ích."
